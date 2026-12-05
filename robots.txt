@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /data/
+Disallow: /admin.php
+Disallow: /install.php
+Allow: /

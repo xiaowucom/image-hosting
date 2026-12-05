@@ -1,4 +1,4 @@
-# 轻量图床 v1.1
+# 轻量图床 v1.2
 
 > 正在持续更新中
 
@@ -12,10 +12,17 @@
 - **上传进度条**：大文件上传实时显示进度
 - **一键复制外链**：直链、Markdown、HTML、BBCode 四种格式，点一下就复制
 - **图片预览**：上传后立即显示缩略图、尺寸与大小
-- **管理后台**：图片列表、按原文件名搜索、按时间/大小排序、分页、一键复制链接、删除（同时删文件与数据库记录）；统计卡片（总数、总占用、今日上传、近 7 天上传）；多选批量删除、批量复制直链 / Markdown
-- **缩略图与压缩（v1.1）**：上传时自动生成 320px 缩略图（WebP 优先），后台列表只加载缩略图；JPG / PNG 自动转 WebP 压缩（GIF 不转，保动画；转完更大时保留原格式），GD 不可用时自动跳过、不阻塞上传
+- **管理后台**：总览 / 图片 / 回收站 / 设置 / 系统五个标签页；图片列表、按原文件名搜索、按时间/大小/浏览量排序、分页跳页、一键复制链接、图片详情弹窗；统计卡片（总数、总占用、今日上传、近 7 天上传、总浏览量、回收站）+ 近 7 天趋势图；多选批量删除、批量复制直链 / Markdown
+- **后台设置页（v1.2）**：站点名称/副标题/域名、上传大小与批量张数、缩略图与压缩参数、存储切换（本地/OSS/COS）与密钥、登录限流、上传限流与存储配额、回收站天数、画廊/深色模式/访问统计开关，全部能在后台改，不用再改 `config.php`
+- **一键更新（v1.2）**：对接 GitHub 仓库，后台点一下查最新版、下载、备份、替换，失败自动回滚；`config.php`、图片、数据库永不被覆盖
+- **回收站（v1.2）**：删除先入回收站，可恢复，保留天数可改，过期自动清理
+- **备份 / 恢复（v1.2）**：数据库 + 设置 + 图片打包成 zip 下载，换服务器时上传备份包恢复
+- **安全（v1.2）**：登录限流（连续错 N 次锁定 M 分钟）+ 登录日志、后台改密码、上传限流与存储配额、图片去重（同一文件只存一份）
+- **访问统计 / 画廊 / 我的上传（v1.2）**：站内浏览计数；首页最新图片墙（默认关）；访客在浏览器里找回自己传过的图
+- **缩略图与压缩（v1.1）**：上传时自动生成 320px 缩略图（WebP 优先），后台列表只加载缩略图；JPG / PNG 自动转 WebP 压缩（GIF 不转，保动画；转完更大时保留原格式），GD 不可用时自动跳过、不阻塞上传；v1.2 新增一键补生成老图缩略图与孤儿文件清理
 - **API Token 与 PicGo / Typora（v1.1）**：后台可生成 API Token，外部工具带 `api=1` 调用上传接口时必须带 Token（`Authorization: Bearer` / `X-API-Token` / `token` 字段）；上传接口支持 `?format=picgo`（`{success:true, result:[url]}`）与 `?format=typora`（`{success:1, url}`）两种兼容格式，详见 `docs/API.md`
 - **存储**：默认本地存储，可选对接阿里云 OSS / 腾讯云 COS（v1.1 已真正接通：原生签名直传，零 SDK、零 Composer 依赖，见下方）
+- **深色模式（v1.2）**：前台 + 后台深浅切换，默认主题可在后台设
 - **安全**：只允许 JPG / PNG / GIF / WebP，三重校验（扩展名 + 真实 MIME + 图片头）；文件名全部随机化；防目录遍历；上传目录禁止执行脚本；管理员密码哈希存储，代码里无任何默认密码、无后门、无远程遥测
 
 ## 环境要求
@@ -23,7 +30,7 @@
 | 项目 | 要求 |
 |---|---|
 | PHP | 7.4 或以上（推荐 8.0+） |
-| 扩展 | pdo_sqlite（必须）、fileinfo（必须）、gd（建议）、curl（远程上传用）、mbstring（建议） |
+| 扩展 | pdo_sqlite（必须）、fileinfo（必须）、gd（建议）、curl（远程上传与一键更新用）、mbstring（建议）、zip（一键更新与备份用，建议） |
 | 数据库 | 无需 MySQL，SQLite 文件数据库，自动创建在 `data/images.db` |
 | 磁盘 | 按图片量准备，`uploads/` 与 `data/` 目录须可写 |
 
@@ -35,32 +42,15 @@
 
 > 虚拟主机用户：一般不需要改任何配置，上传 → 打开 install.php → 设置密码即可。
 
-## 怎么改域名
+## 怎么改域名 / 上传大小 / 换存储
 
-打开 `config/config.php`，把 `base_url` 改成你的域名，例如：
+v1.2 起这些都在后台「设置」页改，不用再改 `config.php`：
 
-```php
-'base_url' => 'https://img.example.com',
-```
-
-留空则自动按当前访问地址推断。换域名后旧图片链接会跟着变，**建议一开始就填好固定域名**，否则换域名后以前发出去的链接会失效。
-
-## 怎么改上传大小
-
-`config/config.php` 里改 `max_size`（单位：字节），例如改成 10MB：
-
-```php
-'max_size' => 10 * 1024 * 1024,
-```
-
-同时注意 PHP 自身的限制：`php.ini` 里的 `upload_max_filesize` 与 `post_max_size` 也要大于这个值，否则大文件传不上来。
-
-## 怎么换存储（OSS / COS）
-
-默认是本地存储（`'storage' => 'local'`），文件存在 `uploads/年/月/`。
-
-- **阿里云 OSS**：在 `config/config.php` 里把 `storage` 改成 `'oss'`，填好 `oss` 一节（endpoint / bucket / AccessKey）。v1.1 起用 OSS Signature V1 原生签名直传，**不用装 SDK、不用 Composer**。
-- **腾讯云 COS**：把 `storage` 改成 `'cos'`，填好 `cos` 一节（region / bucket / SecretId / SecretKey）。v1.1 起用 COS q-sign sha1 原生签名直传，**不用装 SDK、不用 Composer**。
+- **域名**：设置页 → 基础设置 → 站点域名，例如 `https://img.example.com`，留空则自动按当前访问地址推断。换域名后旧图片链接会跟着变，**建议一开始就填好固定域名**，否则换域名后以前发出去的链接会失效。
+- **上传大小**：设置页 → 上传设置 → 单张最大（MB）。同时注意 PHP 自身的限制：`php.ini` 里的 `upload_max_filesize` 与 `post_max_size` 也要大于这个值，否则大文件传不上来。
+- **换存储**：设置页 → 存储设置 → 选本地 / 阿里云 OSS / 腾讯云 COS，填好对应信息，点「测试存储连接」。
+  - 阿里云 OSS 用 OSS Signature V1 原生签名直传，**不用装 SDK、不用 Composer**。
+  - 腾讯云 COS 用 COS q-sign sha1 原生签名直传，**不用装 SDK、不用 Composer**。
 
 换存储后新上传的图片走新存储，旧图片仍在原位置可正常访问。实测方法与注意事项见 `docs/STORAGE.md`：服务器到两家对象存储网络均通，用假 Bucket / 假密钥测试时云端返回 `NoSuchBucket` / `InvalidAccessKeyId`（说明请求已到达云端、格式被接受）；完整上传成功仍需真实 Bucket + 真实密钥验证。
 
@@ -76,22 +66,32 @@ image-hosting/
 │   ├── storage_local.php  本地存储实现
 │   ├── storage_oss.php    阿里云 OSS（v1.1 原生签名直传，无 SDK）
 │   └── storage_cos.php    腾讯云 COS（v1.1 原生签名直传，无 SDK）
+├── VERSION              当前版本号（一键更新比对用）
 ├── lib/
 │   ├── helpers.php      工具函数（转义、JSON、随机文件名等）
-│   ├── db.php           SQLite 操作（建表、写入、列表、删除、统计、排序）
-│   ├── upload.php       上传校验与保存、远程拉取（含 SSRF 基础防护）
+│   ├── db.php           SQLite 操作（建表、写入、列表、删除、统计、排序、回收站、浏览量）
+│   ├── upload.php       上传校验与保存、远程拉取（含 SSRF 基础防护）、去重
 │   ├── image.php        v1.1 缩略图 + 压缩 / 转 WebP（GD）
 │   ├── api_token.php    v1.1 API Token 生成 / 校验（PicGo / Typora 用）
-│   ├── auth.php         管理员登录、密码哈希、CSRF token
+│   ├── auth.php         管理员登录、密码哈希、CSRF token、改密码
+│   ├── settings.php     v1.2 后台设置存储（data/settings.json）
+│   ├── security.php     v1.2 登录限流/日志、上传限流、存储配额
+│   ├── updater.php      v1.2 一键更新（GitHub、备份、回滚）
+│   ├── maintenance.php  v1.2 健康检查、补缩略图、孤儿清理、备份
 │   └── storage.php      存储接口与工厂（换存储不用改上传逻辑）
 ├── api/
 │   ├── upload.php       上传接口（单图 / 多图 / 粘贴上传，兼容 PicGo / Typora 格式）
-│   ├── fetch_url.php    远程 URL 拉取接口
-│   ├── list.php         后台列表接口（需登录，支持排序）
+│   ├── fetch_url.php    远程 URL 拉取接口（v1.2 支持批量多行）
+│   ├── list.php         后台列表接口（需登录或 Token，支持排序/回收站）
 │   ├── stats.php        v1.1 后台统计接口（需登录）
-│   ├── batch_delete.php v1.1 批量删除接口（需登录 + CSRF）
+│   ├── batch_delete.php 批量删除接口（v1.2：移入回收站/恢复/彻底删除）
 │   ├── token.php        v1.1 API Token 管理接口（需登录 + CSRF）
-│   └── delete.php       删除接口（需登录 + CSRF）
+│   ├── delete.php       删除接口（v1.2：回收站/恢复/彻底删除）
+│   ├── settings.php     v1.2 设置接口（需登录 + CSRF）
+│   ├── health.php       v1.2 健康检查 + 登录日志 + 备份列表
+│   ├── maintenance.php  v1.2 运维操作（补缩略图/清孤儿/清回收站/删 install.php/测存储）
+│   ├── backup.php       v1.2 备份生成/下载/恢复
+│   └── update.php       v1.2 一键更新接口（查版/执行）
 ├── assets/
 │   ├── css/style.css    动漫贴纸风样式（橙色主色、半调圆点、硬阴影）
 │   └── js/app.js        前台交互（拖拽、粘贴、进度、复制外链）
@@ -99,19 +99,19 @@ image-hosting/
 ├── data/                SQLite 数据库与管理员密码哈希（禁止外部访问）
 ├── docs/
 │   ├── DEPLOY.md        部署说明（宝塔 / 虚拟主机 / Nginx 注意点）
-│   └── API.md           API 文档（PicGo / Typora 接入、Token、统计与批量接口）
+│   ├── API.md           API 文档（PicGo / Typora 接入、Token、统计与批量接口）
+│   └── demo.md          演示说明（怎么给买家看演示才安全）
 ├── screenshots/         演示截图
 └── LICENSE              MIT 开源协议
 ```
 
-## v1.1 更新日志
+## 更新日志
 
-- 缩略图：上传自动生成 320px 缩略图（`thumbs/年/月/`），后台与前台预览都走缩略图，原图链接不变；老图没有缩略图时自动回退到原图
-- 压缩：JPG / PNG 自动转 WebP（质量 82，可在 `config.php` 里改 `compress_quality` / `convert_webp` 关闭）；GIF 不转
-- 统计：后台顶部新增总数、总占用、今日上传、近 7 天上传
-- 批量：后台多选批量删除、批量复制直链、批量复制 Markdown；列表支持按时间 / 大小排序
-- API Token：后台生成 / 撤销 Token，PicGo、Typora 接入见 `docs/API.md`
-- 对象存储真正接通：OSS / COS 改用原生签名直传（零 SDK），不再是 TODO 占位；服务器实测网络通，假密钥测试云端返回 `NoSuchBucket` / `InvalidAccessKeyId`，完整上传需真实 Bucket + 密钥验证，见 `docs/STORAGE.md`
+完整日志见 `docs/CHANGELOG.md`。
+
+**v1.2（运维版）**：后台设置页、一键更新（GitHub）、登录限流与日志、改密码、回收站、备份/恢复、缩略图补生成与孤儿清理、健康检查、上传限流与存储配额、图片去重、批量远程拉取、访问统计、我的上传、公开画廊、深色模式、后台五标签页、前台上传预览与灯箱。
+
+**v1.1**：缩略图与压缩、后台统计与批量、API Token（PicGo / Typora）、对象存储 OSS / COS 原生签名直传真正接通。
 
 ## 常见问题
 
@@ -129,6 +129,9 @@ A：删除 `data/.admin.json`，重新打开 `install.php` 设置新密码即可
 
 **Q：能商用吗？能二次开发吗？**
 A：可以。本项目采用 MIT 协议，可商用、可修改、可二次开发，但须保留 LICENSE 文件与版权声明，详见 LICENSE。
+
+**Q：演示站怎么给别人看才不会被扒源码？**
+A：只给买家看前台首页（上传页），不要把整套源码文件放在公开访问的演示服务器上；演示服务器与发货用的源码包分开。详见 `docs/demo.md`。
 
 ## 协议
 

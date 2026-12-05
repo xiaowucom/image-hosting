@@ -53,6 +53,24 @@ function save_uploaded_image($tmpPath, $originalName, array $config)
     if ($compressed !== null) {
         $check = $compressed;
     }
+    // v1.2 去重：同一文件只存一份，重复上传直接返回已有图片
+    $hash = hash_file('sha256', $tmpPath) ?: '';
+    if ($hash !== '') {
+        $existing = db_find_by_hash($hash);
+        if ($existing) {
+            return [
+                'id' => (int)$existing['id'],
+                'url' => $existing['url'],
+                'thumb_url' => $existing['thumb_url'] ?: $existing['url'],
+                'name' => $existing['filename'],
+                'size' => format_size((int)$existing['size']),
+                'size_bytes' => (int)$existing['size'],
+                'width' => (int)$existing['width'],
+                'height' => (int)$existing['height'],
+                'duplicate' => true,
+            ];
+        }
+    }
     // v1.1：生成缩略图（最长边 thumb_width，默认 320px）
     $thumb = img_make_thumb($tmpPath, $check['mime'], $check['width'], $check['height'], $config);
     // 注意：put() 会把临时文件移走，所以大小要先读出来
@@ -88,6 +106,7 @@ function save_uploaded_image($tmpPath, $originalName, array $config)
         'url'           => $url,
         'thumb_path'    => $thumbPath,
         'thumb_url'     => $thumbUrl,
+        'hash'          => $hash,
     ]);
     return [
         'id'        => $id,
@@ -98,6 +117,7 @@ function save_uploaded_image($tmpPath, $originalName, array $config)
         'size_bytes' => $size,
         'width'     => $check['width'],
         'height'    => $check['height'],
+        'duplicate' => false,
     ];
 }
 

@@ -9,18 +9,29 @@
  * 外部调用：加 api=1 参数时，若后台已生成 API Token，必须带 Token
  *   （Authorization: Bearer <token> / X-API-Token 头 / token 字段）。
  */
-require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/../lib/auth.php';
 $config = require __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../lib/helpers.php';
 require_once __DIR__ . '/../lib/db.php';
 require_once __DIR__ . '/../lib/storage.php';
 require_once __DIR__ . '/../lib/upload.php';
 require_once __DIR__ . '/../lib/api_token.php';
+require_once __DIR__ . '/../lib/security.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     json_fail('仅支持 POST', 1, 405);
 }
 api_token_require_for_external();
+// v1.2：后台关了匿名上传时，网页上传只允许已登录管理员（外部 Token 工具不受影响）
+$isExternal = !empty($_GET['api']) || !empty($_POST['api']);
+if (!$isExternal && empty($config['allow_anonymous_upload']) && !admin_logged_in()) {
+    json_fail('本站已关闭匿名上传，请先登录管理员');
+}
+// v1.2 上传限流：每小时每 IP 最多 N 张
+list($rateOk, $rateMsg) = upload_rate_check(client_ip(), $config['upload_rate_per_hour'] ?? 50);
+if (!$rateOk) {
+    json_fail($rateMsg);
+}
 
 // 兼容 PicGo / 其他工具的文件字段名：file 优先，其次 image，再取第一个文件字段
 $fileKey = null;
@@ -44,8 +55,8 @@ $list = is_array($files['name']) ? $files : [
     'name' => [$files['name']], 'type' => [$files['type']],
     'tmp_name' => [$files['tmp_name']], 'error' => [$files['error']], 'size' => [$files['size']],
 ];
-if (count($list['name']) > 10) {
-    json_fail('一次最多上传 10 张图片');
+if (count($list['name']) > ($config['max_batch'] ?? 10)) {
+    json_fail('一次最多上传 ' . ($config['max_batch'] ?? 10) . ' 张图片');
 }
 
 $results = [];
@@ -55,7 +66,16 @@ foreach ($list['name'] as $i => $name) {
         if (($list['error'][$i] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             throw new RuntimeException('文件上传失败（错误码 ' . ($list['error'][$i] ?? '?') . '）');
         }
-        $results[] = save_uploaded_image($list['tmp_name'][$i], $name, $config);
+        // v1.2 存储配额：本次文件大小 + 已用空间超过配额时拒绝
+        list($qOk, $qMsg) = storage_quota_check(db(), $config['storage_quota_mb'] ?? 0, (int)($list['size'][$i] ?? 0));
+        if (!$qOk) {
+            throw new RuntimeException($qMsg);
+        }
+        $item = save_uploaded_image($list['tmp_name'][$i], $name, $config);
+        $results[] = $item;
+        if (empty($item['duplicate'])) {
+            upload_rate_hit(client_ip());
+        }
     } catch (Throwable $e) {
         $errors[] = $name . '：' . $e->getMessage();
     }

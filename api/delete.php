@@ -1,8 +1,10 @@
 <?php
 /**
- * 删除图片接口 POST /api/delete.php
- * 参数：id、csrf（表单 token）。仅管理员可访问。
- * 删除时同时删存储文件与数据库记录。
+ * 删除图片接口 POST /api/delete.php（仅管理员 + CSRF）
+ * 参数：id、csrf、action：
+ *   trash（默认）— 移入回收站，30 天内可恢复；
+ *   restore — 从回收站恢复；
+ *   hard — 彻底删除（删存储文件 + 数据库记录，仅回收站里的图建议用）。
  */
 require_once __DIR__ . '/../lib/auth.php';
 $config = require __DIR__ . '/../config/config.php';
@@ -20,10 +22,26 @@ if (!csrf_check($_POST['csrf'] ?? '')) {
     json_fail('安全校验失败，请刷新页面重试', 1, 403);
 }
 $id = (int)($_POST['id'] ?? 0);
+$action = $_POST['action'] ?? 'trash';
 $row = db_get_image($id);
 if (!$row) {
     json_fail('图片不存在', 1, 404);
 }
+
+if ($action === 'restore') {
+    db_restore_image($id);
+    json_ok([], '已恢复');
+}
+
+if ($action === 'trash') {
+    if ($row['deleted_at'] !== '') {
+        json_fail('图片已在回收站');
+    }
+    db_trash_image($id);
+    json_ok([], '已移入回收站，' . ($config['recycle_days'] ?? 30) . ' 天内可恢复');
+}
+
+// hard：彻底删除
 try {
     $store = storage($config);
     $store->delete($row['path']);
@@ -31,9 +49,8 @@ try {
         try { $store->delete($row['thumb_path']); } catch (Throwable $ignored) {}
     }
 } catch (Throwable $e) {
-    // 存储删除失败也不阻塞数据库清理，但要告诉管理员
     db_delete_image($id);
     json_fail('数据库记录已删，但存储文件删除失败：' . $e->getMessage());
 }
 db_delete_image($id);
-json_ok([], '已删除');
+json_ok([], '已彻底删除');

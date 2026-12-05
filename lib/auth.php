@@ -29,6 +29,15 @@ function admin_set_password($password)
     chmod($file, 0600);
 }
 
+/** 后台改密码：校验旧密码后换新密码 */
+function admin_change_password($oldPassword, $newPassword)
+{
+    if (!admin_check_password($oldPassword)) {
+        throw new RuntimeException('当前密码不正确');
+    }
+    admin_set_password($newPassword);
+}
+
 /** 校验密码 */
 function admin_check_password($password)
 {

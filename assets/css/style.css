@@ -126,3 +126,62 @@ a { color: var(--orange); }
   font-size: 22px; font-weight: 900; transform: rotate(-18deg); white-space: nowrap;
 }
 .footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 30px; }
+
+/* ===== v1.2：标签页 / Toast / 弹窗 / 图表 / 健康检查 / 表单 ===== */
+.tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+.tab {
+  background: var(--white); color: var(--ink); border: 3px solid var(--ink); border-radius: 999px;
+  padding: 8px 18px; font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: 3px 3px 0 var(--ink);
+}
+.tab.active { background: var(--orange); color: #fff; }
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(80px);
+  background: var(--ink); color: #fff; padding: 12px 20px; border-radius: 999px; font-size: 14px;
+  font-weight: 700; box-shadow: 0 6px 20px rgba(0,0,0,.25); opacity: 0; transition: .25s; z-index: 10000;
+  max-width: 90vw; text-align: center; pointer-events: none;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.err { background: var(--red); }
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 9000; padding: 16px; }
+.modal-card { background: var(--white); border: 3px solid var(--ink); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; max-width: 560px; width: 100%; max-height: 88vh; overflow: auto; }
+.modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.chart { display: flex; gap: 8px; align-items: flex-end; height: 130px; padding-top: 20px; }
+.chart .bar { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; justify-content: flex-end; height: 100%; }
+.chart .bar i { display: block; width: 70%; background: var(--orange); border: 2px solid var(--ink); border-radius: 6px 6px 0 0; min-height: 4px; }
+.chart .bar span { font-size: 11px; color: var(--muted); }
+.chart .bar b { font-size: 12px; }
+.health-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px dashed #e8dccf; font-size: 14px; flex-wrap: wrap; }
+.health-row:last-child { border-bottom: none; }
+.log-table { font-size: 13px; }
+.log-row { display: grid; grid-template-columns: 150px 1fr 80px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px dashed #e8dccf; }
+.form-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 640px) { .form-grid { grid-template-columns: 1fr 1fr; } }
+.form-grid label { font-size: 14px; font-weight: 700; display: flex; flex-direction: column; gap: 6px; }
+.check-row { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; font-size: 14px; }
+.check-row label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.check-row input, .batch-bar input { width: 18px; height: 18px; accent-color: var(--orange); }
+/* 前台：上传预览 / 灯箱 / 画廊 */
+.preview-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.preview-row img { width: 80px; height: 80px; object-fit: cover; border: 2px solid var(--ink); border-radius: 10px; }
+.lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: flex; align-items: center; justify-content: center; z-index: 9000; cursor: zoom-out; }
+.lightbox img { max-width: 92vw; max-height: 88vh; border: 3px solid #fff; border-radius: 12px; }
+.gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+@media (max-width: 640px) { .gallery { grid-template-columns: repeat(2, 1fr); } }
+.gallery img { width: 100%; height: 110px; object-fit: cover; border: 2px solid var(--ink); border-radius: 10px; cursor: zoom-in; display: block; }
+@media (min-width: 1024px) { .result { grid-template-columns: 1fr 1fr 1fr; } .wrap { max-width: 1080px; } }
+.theme-btn { background: var(--white); }
+
+/* ===== v1.2 深色模式 ===== */
+html[data-theme="dark"] {
+  --paper: #171310; --white: #221c18; --ink: #f5efe8; --muted: #b8a99c;
+  --orange-light: #3a2415; --shadow: 5px 5px 0 #000;
+}
+html[data-theme="dark"] body { background-image: radial-gradient(#3a2a1c 1.6px, transparent 1.7px); }
+html[data-theme="dark"] .card, html[data-theme="dark"] .stat, html[data-theme="dark"] .item,
+html[data-theme="dark"] .admin-item, html[data-theme="dark"] .modal-card { background: #221c18; }
+html[data-theme="dark"] .input, html[data-theme="dark"] select.input { background: #2c241e; color: #f5efe8; }
+html[data-theme="dark"] .btn.ghost, html[data-theme="dark"] .tab { background: #2c241e; color: #f5efe8; }
+html[data-theme="dark"] .dropzone { background: #2c1f14; }
+html[data-theme="dark"] .admin-url { color: #8a7a6c; }
+html[data-theme="dark"] .progress { background: #2c241e; }
+html[data-theme="dark"] .health-row, html[data-theme="dark"] .log-row { border-bottom-color: #3a2f27; }

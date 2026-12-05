@@ -1,20 +1,23 @@
 <?php
 /**
- * 图片列表接口 GET /api/list.php?page=1&per=20&keyword=xxx
- * 仅管理员可访问（后台管理页调用）。
+ * 图片列表接口 GET /api/list.php?page=1&per=20&keyword=xxx&sort=date_desc&trash=0
+ * 管理员登录或有效 API Token（v1.2 外部工具拉列表用）可访问。
  */
 require_once __DIR__ . '/../lib/auth.php';
 require_once __DIR__ . '/../lib/helpers.php';
 require_once __DIR__ . '/../lib/db.php';
+require_once __DIR__ . '/../lib/api_token.php';
 
-if (!admin_logged_in()) {
+if (!admin_logged_in() && !api_token_check()) {
     json_fail('请先登录管理员', 1, 401);
 }
 $page = (int)($_GET['page'] ?? 1);
 $per = (int)($_GET['per'] ?? 20);
 $keyword = trim($_GET['keyword'] ?? '');
 $sort = trim($_GET['sort'] ?? 'date_desc');
-$data = db_list_images($page, $per, $keyword, $sort);
+$trash = !empty($_GET['trash']);
+$data = db_list_images($page, $per, $keyword, $sort, $trash);
+$data['pages'] = $data['per'] > 0 ? (int)ceil($data['total'] / $data['per']) : 0;
 foreach ($data['items'] as &$item) {
     $item['size_text'] = format_size($item['size']);
     // 老图没有缩略图时回退到原图

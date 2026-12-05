@@ -1,10 +1,12 @@
 <?php
 /**
  * 图床系统 - 主配置文件
- * 买家只需要改这里。不要把真实密码、密钥写进 git 或公开演示站。
+ * 出厂默认值。v1.2 起后台设置页的设置存在 data/settings.json，
+ * 会在文件末尾叠加到这里，优先级高于这里的值；直接改这里仍可作为默认值。
+ * 不要把真实密码、密钥写进 git 或公开演示站。
  */
 
-return [
+$config = [
     // 站点标题（显示在首页顶部）
     'site_name' => '小吾图床',
     // 站点副标题
@@ -55,3 +57,7 @@ return [
     // 首次打开 install.php 设置管理员密码，密码哈希保存在 data/.admin.json（权限 600）。
     // 忘记密码：删除 data/.admin.json 后重新打开 install.php 设置。
 ];
+
+// v1.2：后台设置（data/settings.json）叠加到出厂配置上
+require_once __DIR__ . '/../lib/settings.php';
+return settings_apply($config);

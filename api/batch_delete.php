@@ -1,8 +1,7 @@
 <?php
 /**
  * 批量删除接口 POST /api/batch_delete.php（仅管理员 + CSRF）
- * 参数：ids（JSON 数组或逗号分隔，如 [1,2,3] 或 "1,2,3"）、csrf。
- * 逐张删存储文件（含缩略图）与数据库记录，返回成功 / 失败数。
+ * 参数：ids（JSON 数组或逗号分隔）、csrf、action：trash（默认）/ restore / hard。
  */
 require_once __DIR__ . '/../lib/auth.php';
 $config = require __DIR__ . '/../config/config.php';
@@ -32,9 +31,9 @@ if (empty($ids)) {
     json_fail('请先勾选要删除的图片');
 }
 if (count($ids) > 100) {
-    json_fail('一次最多批量删除 100 张');
+    json_fail('一次最多批量操作 100 张');
 }
-$store = storage($config);
+$action = $_POST['action'] ?? 'trash';
 $ok = 0;
 $fail = 0;
 foreach ($ids as $id) {
@@ -43,7 +42,23 @@ foreach ($ids as $id) {
         $fail++;
         continue;
     }
+    if ($action === 'restore') {
+        db_restore_image($id);
+        $ok++;
+        continue;
+    }
+    if ($action === 'trash') {
+        if ($row['deleted_at'] !== '') {
+            $fail++;
+            continue;
+        }
+        db_trash_image($id);
+        $ok++;
+        continue;
+    }
+    // hard
     try {
+        $store = storage($config);
         $store->delete($row['path']);
         if (!empty($row['thumb_path'])) {
             try { $store->delete($row['thumb_path']); } catch (Throwable $ignored) {}
@@ -55,4 +70,5 @@ foreach ($ids as $id) {
     db_delete_image($id);
     $ok++;
 }
-json_ok(['deleted' => $ok, 'failed' => $fail], "已删除 {$ok} 张" . ($fail ? "，失败 {$fail} 张" : ''));
+$verb = $action === 'restore' ? '已恢复' : ($action === 'hard' ? '已彻底删除' : '已移入回收站');
+json_ok(['done' => $ok, 'failed' => $fail], "{$verb} {$ok} 张" . ($fail ? "，失败 {$fail} 张" : ''));

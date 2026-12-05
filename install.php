@@ -21,6 +21,7 @@ check('GD 扩展（读图片尺寸）', extension_loaded('gd'), '建议开启');
 check('Fileinfo 扩展（识别真实文件类型）', extension_loaded('fileinfo'), '必须开启');
 check('cURL 扩展（远程 URL 上传）', extension_loaded('curl'), '不开启则远程上传不可用');
 check('MBString 扩展', extension_loaded('mbstring'), '建议开启');
+check('Zip 扩展（一键更新与备份）', extension_loaded('zip'), '建议开启');
 check('uploads 目录可写', is_writable(__DIR__ . '/uploads') || @mkdir(__DIR__ . '/uploads', 0755, true),
     '请把 uploads 目录权限设为 755 或 775');
 check('data 目录可写', is_writable(__DIR__ . '/data') || @mkdir(__DIR__ . '/data', 0755, true),
@@ -56,7 +57,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['password'])) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>安装 - <?php echo h($config['site_name']); ?></title>
-<link rel="stylesheet" href="assets/css/style.css?v=2">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/css/style.css?v=4">
 </head>
 <body>
 <div class="wrap">
