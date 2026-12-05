@@ -19,7 +19,7 @@
 
 换存储后新上传走新存储，旧图片仍在原位置可正常访问；删除时会同时删原图和缩略图。
 
-## 实测记录（2026-12-06，用户服务器 120.26.243.219，PHP 8.2）
+## 实测记录（2026-12-06，PHP 8.2）
 
 - 网络：`oss-cn-hangzhou.aliyuncs.com` 0.125s、`cos.ap-guangzhou.myqcloud.com` 0.258s，均返回 403（未鉴权的正常响应），Packagist 也通
 - 假 Bucket + 假密钥签名直传：OSS 与 COS 均返回 `NoSuchBucket`（404）；不带 Bucket 的 ListBuckets 请求返回 `InvalidAccessKeyId`（403）
