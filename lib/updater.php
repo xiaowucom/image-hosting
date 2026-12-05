@@ -54,19 +54,23 @@ function update_check()
             ];
         }
     }
-    // 没发过 Release（API 返回 404）或限流时，再试 main 分支的 VERSION 文件直接比版本
-    $raw = update_http_get('https://raw.githubusercontent.com/' . IMG_UPDATE_REPO . '/main/VERSION');
-    if ($raw !== null) {
-        $remote = trim($raw);
-        if (preg_match('/^\d+\.\d+\.\d+$/', $remote)) {
-            return [
-                'version' => $remote,
-                'tag' => 'v' . $remote,
-                'notes' => '仓库暂无 Release，按 main 分支版本号比对。',
-                'zip_url' => IMG_UPDATE_ZIP,
-                'has_update' => version_compare($remote, $local, '>'),
-                'source' => 'raw-version',
-            ];
+    // 没发过 Release（API 返回 404）或限流时，再试 Contents API 读 main 分支的 VERSION 文件直接比版本
+    // 注意：不用 raw.githubusercontent.com——部分服务器连不上它，Contents API 走 api.github.com 更稳
+    $body = update_http_get('https://api.github.com/repos/' . IMG_UPDATE_REPO . '/contents/VERSION?ref=main');
+    if ($body !== null) {
+        $data = json_decode($body, true);
+        if (!empty($data['content'])) {
+            $remote = trim(base64_decode(str_replace("\n", '', $data['content'])));
+            if (preg_match('/^\d+\.\d+\.\d+$/', $remote)) {
+                return [
+                    'version' => $remote,
+                    'tag' => 'v' . $remote,
+                    'notes' => '仓库暂无 Release，按 main 分支版本号比对。',
+                    'zip_url' => IMG_UPDATE_ZIP,
+                    'has_update' => version_compare($remote, $local, '>'),
+                    'source' => 'contents-api',
+                ];
+            }
         }
     }
     // 都查不到时回退：不强制比版本，可直接用 main 分支更新
