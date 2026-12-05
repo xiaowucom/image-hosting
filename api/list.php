@@ -13,8 +13,13 @@ if (!admin_logged_in()) {
 $page = (int)($_GET['page'] ?? 1);
 $per = (int)($_GET['per'] ?? 20);
 $keyword = trim($_GET['keyword'] ?? '');
-$data = db_list_images($page, $per, $keyword);
+$sort = trim($_GET['sort'] ?? 'date_desc');
+$data = db_list_images($page, $per, $keyword, $sort);
 foreach ($data['items'] as &$item) {
     $item['size_text'] = format_size($item['size']);
+    // 老图没有缩略图时回退到原图
+    if (empty($item['thumb_url'])) {
+        $item['thumb_url'] = $item['url'];
+    }
 }
 json_ok($data);

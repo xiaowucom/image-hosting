@@ -47,11 +47,36 @@ function validate_image_file($tmpPath, array $config)
 function save_uploaded_image($tmpPath, $originalName, array $config)
 {
     $check = validate_image_file($tmpPath, $config);
+    // v1.1：先压缩 / 转 WebP（就地改写临时文件），再按最终格式入库
+    require_once __DIR__ . '/image.php';
+    $compressed = img_compress_in_place($tmpPath, $check, $config);
+    if ($compressed !== null) {
+        $check = $compressed;
+    }
+    // v1.1：生成缩略图（最长边 thumb_width，默认 320px）
+    $thumb = img_make_thumb($tmpPath, $check['mime'], $check['width'], $check['height'], $config);
     // 注意：put() 会把临时文件移走，所以大小要先读出来
     $size = filesize($tmpPath) ?: 0;
     $key = date('Y') . '/' . date('m') . '/' . random_filename($check['ext']);
     $store = storage($config);
     $url = $store->put($tmpPath, $key);
+    $thumbPath = '';
+    $thumbUrl = '';
+    if ($thumb !== null) {
+        try {
+            $thumbKey = 'thumbs/' . date('Y') . '/' . date('m') . '/' . random_filename($thumb['ext']);
+            $thumbUrl = $store->put($thumb['path'], $thumbKey);
+            $thumbPath = $thumbKey;
+        } catch (Throwable $e) {
+            // 缩略图失败不阻塞上传，原图已保存
+            $thumbPath = '';
+            $thumbUrl = '';
+        } finally {
+            if (is_file($thumb['path'])) {
+                @unlink($thumb['path']);
+            }
+        }
+    }
     $id = db_insert_image([
         'filename'      => basename($key),
         'original_name' => mb_substr((string)$originalName, 0, 120),
@@ -61,14 +86,18 @@ function save_uploaded_image($tmpPath, $originalName, array $config)
         'height'        => $check['height'],
         'path'          => $key,
         'url'           => $url,
+        'thumb_path'    => $thumbPath,
+        'thumb_url'     => $thumbUrl,
     ]);
     return [
-        'id'     => $id,
-        'url'    => $url,
-        'name'   => basename($key),
-        'size'   => format_size($size),
-        'width'  => $check['width'],
-        'height' => $check['height'],
+        'id'        => $id,
+        'url'       => $url,
+        'thumb_url' => $thumbUrl ?: $url,
+        'name'      => basename($key),
+        'size'      => format_size($size),
+        'size_bytes' => $size,
+        'width'     => $check['width'],
+        'height'    => $check['height'],
     ];
 }
 

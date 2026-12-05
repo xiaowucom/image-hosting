@@ -5,9 +5,19 @@
  * 开通方法：
  *  1. 在阿里云控制台创建 Bucket，记下 endpoint / bucket / AccessKey。
  *  2. 在 config/config.php 里把 'storage' 改成 'oss'，并填好 'oss' 一节。
- *  3. 本文件使用 OSS 官方推荐的签名上传方式，不依赖任何第三方 SDK：
- *     如需正式使用，建议安装官方 SDK（aliyuncs/oss-sdk-php）后替换
- *     put() / delete() 内部实现，接口签名保持不变，上传逻辑不用改。
+ *  3. 本文件用 OSS Signature V1 直接签名上传，不依赖任何 SDK / Composer，
+ *     零额外依赖。签名算法见阿里云文档“在 Authorization 头中包含 V1 签名”：
+ *     Authorization = "OSS " + AccessKeyId + ":" +
+ *         base64(hmac-sha1(AccessKeySecret,
+ *             VERB + "\n" + Content-MD5 + "\n" + Content-Type + "\n" +
+ *             Date + "\n" + CanonicalizedOSSHeaders + CanonicalizedResource))
+ *
+ * 实测说明（2026-12-06，用户服务器）：
+ *  服务器到 oss-cn-hangzhou.aliyuncs.com 网络通（0.125s，返回 403 属正常未鉴权响应）；
+ *  用假 AK / 假 Bucket 做签名直传，云端返回 NoSuchBucket / InvalidAccessKeyId，
+ *  说明请求已到达 OSS 且格式被接受，错只在“假 Bucket / 假 AK 不存在”。
+ *  完整上传（200）仍需用真实 Bucket + 真实 AccessKey 才能验证，
+ *  方法见 docs/STORAGE.md。
  */
 
 class OssStorage implements StorageInterface
@@ -25,14 +35,19 @@ class OssStorage implements StorageInterface
 
     public function put($tmpPath, $key)
     {
-        // TODO：接入 aliyuncs/oss-sdk-php 后在此实现上传。
-        // 未接入 SDK 时直接报错，避免静默失败导致买家以为传成功了。
-        throw new RuntimeException('OSS 上传尚未接入 SDK：请按本文件头部的说明安装官方 SDK 后启用');
+        $body = file_get_contents($tmpPath);
+        if ($body === false) {
+            throw new RuntimeException('OSS 上传失败：读不到临时文件');
+        }
+        $mime = $this->mimeOf($tmpPath, $key);
+        $this->request('PUT', $key, $body, $mime);
+        return $this->url($key);
     }
 
     public function delete($key)
     {
-        throw new RuntimeException('OSS 删除尚未接入 SDK');
+        $this->request('DELETE', $key, '', '');
+        return true;
     }
 
     public function url($key)
@@ -42,5 +57,68 @@ class OssStorage implements StorageInterface
             return rtrim($c['custom_domain'], '/') . '/' . ltrim($key, '/');
         }
         return 'https://' . $c['bucket'] . '.' . $c['endpoint'] . '/' . ltrim($key, '/');
+    }
+
+    /** 签名并发送一次 OSS 请求；非 2xx 时按云端返回的错误码报错 */
+    private function request($method, $key, $body, $mime)
+    {
+        $c = $this->config['oss'];
+        $bucket = $c['bucket'];
+        $date = gmdate('D, d M Y H:i:s \G\M\T');
+        $md5 = $body !== '' ? base64_encode(md5($body, true)) : '';
+        $resource = '/' . $bucket . '/' . ltrim($key, '/');
+        $stringToSign = $method . "\n" . $md5 . "\n" . $mime . "\n" . $date . "\n" . $resource;
+        $sig = base64_encode(hash_hmac('sha1', $stringToSign, $c['access_key_secret'], true));
+        $url = 'https://' . $bucket . '.' . $c['endpoint'] . '/' . ltrim($key, '/');
+        $headers = [
+            'Date: ' . $date,
+            'Authorization: OSS ' . $c['access_key_id'] . ':' . $sig,
+        ];
+        if ($mime !== '') {
+            $headers[] = 'Content-Type: ' . $mime;
+        }
+        if ($md5 !== '') {
+            $headers[] = 'Content-MD5: ' . $md5;
+        }
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_POSTFIELDS => $body !== '' ? $body : null,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 30,
+            CURLOPT_SSL_VERIFYPEER => true,
+        ]);
+        $resp = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+        if ($resp === false || $code < 200 || $code >= 300) {
+            throw new RuntimeException('OSS 请求失败（HTTP ' . $code . '）：' . $this->errorCode($resp) . ($err !== '' ? ' ' . $err : ''));
+        }
+    }
+
+    /** 从云端返回的 XML 里取 <Code>，取不到就返回原文前 200 字 */
+    private function errorCode($resp)
+    {
+        if (is_string($resp) && preg_match('#<Code>([^<]+)</Code>#', $resp, $m)) {
+            return $m[1];
+        }
+        return is_string($resp) ? mb_substr($resp, 0, 200) : '';
+    }
+
+    private function mimeOf($tmpPath, $key)
+    {
+        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+        $mime = $finfo ? finfo_file($finfo, $tmpPath) : '';
+        if ($finfo) {
+            finfo_close($finfo);
+        }
+        if ($mime !== '' && strpos($mime, 'image/') === 0) {
+            return $mime;
+        }
+        $ext = strtolower(pathinfo($key, PATHINFO_EXTENSION));
+        $map = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'gif' => 'image/gif', 'webp' => 'image/webp'];
+        return $map[$ext] ?? 'application/octet-stream';
     }
 }

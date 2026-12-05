@@ -35,7 +35,7 @@
     var f = formats(it.url);
     var div = document.createElement('div');
     div.className = 'item';
-    div.innerHTML = '<img src="' + it.url + '" alt="">' +
+    div.innerHTML = '<img src="' + (it.thumb_url || it.url) + '" alt="">' +
       '<div class="meta">' + escapeHtml(it.name || '') + ' · ' + escapeHtml(it.size || '') +
       (it.width ? ' · ' + it.width + '×' + it.height : '') + '</div><div class="links"></div>';
     var links = div.querySelector('.links');

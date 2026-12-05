@@ -66,7 +66,7 @@ $installed = is_file(__DIR__ . '/data/.admin.json');
     </p>
   </div>
 
-  <div class="footer">Powered by 轻量图床 v1.0 · PHP + SQLite · MIT License</div>
+  <div class="footer">Powered by 轻量图床 v1.1 · PHP + SQLite · MIT License</div>
 </div>
 <script src="assets/js/app.js"></script>
 </body>

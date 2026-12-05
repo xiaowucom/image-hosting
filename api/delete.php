@@ -25,7 +25,11 @@ if (!$row) {
     json_fail('图片不存在', 1, 404);
 }
 try {
-    storage($config)->delete($row['path']);
+    $store = storage($config);
+    $store->delete($row['path']);
+    if (!empty($row['thumb_path'])) {
+        try { $store->delete($row['thumb_path']); } catch (Throwable $ignored) {}
+    }
 } catch (Throwable $e) {
     // 存储删除失败也不阻塞数据库清理，但要告诉管理员
     db_delete_image($id);

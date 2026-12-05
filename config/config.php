@@ -15,6 +15,14 @@ return [
 
     // 上传限制：单个文件最大 5MB（单位：字节）
     'max_size' => 5 * 1024 * 1024,
+
+    // v1.1 图片处理（需 GD 扩展；GD 不可用时自动跳过，不阻塞上传）
+    'thumb_width' => 320,   // 缩略图最长边（px），不放大
+    'thumb_quality' => 80,  // 缩略图质量 0-100
+    'compress_quality' => 82, // 原图压缩质量 0-100
+    // JPG / PNG 上传时自动转 WebP（GIF 不转，保动画；WebP 本身不转）
+    // 转完反而更大时自动保留原格式
+    'convert_webp' => true,
     // 允许的图片类型（扩展名 + MIME 一起校验，缺一不可）
     'allowed_ext'  => ['jpg', 'jpeg', 'png', 'gif', 'webp'],
     'allowed_mime' => ['image/jpeg', 'image/png', 'image/gif', 'image/webp'],
