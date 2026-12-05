@@ -1,0 +1,8 @@
+# uploads 目录安全规则：禁止执行任何脚本、禁止列目录。
+# 图片只能被直接访问，不能当作程序运行。
+Options -Indexes
+php_flag engine off
+AddType text/plain php phtml php3 php4 php5 phar cgi pl py jsp asp aspx shtml
+<FilesMatch "\.(php|phtml|php3|php4|php5|phar|cgi|pl|py|jsp|asp|aspx|shtml|sh)$">
+  Require all denied
+</FilesMatch>
