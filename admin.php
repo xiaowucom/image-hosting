@@ -48,8 +48,8 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>管理后台 - <?php echo h($config['site_name']); ?></title>
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="assets/css/style.css?v=4">
-<link rel="stylesheet" href="assets/css/themes.css?v=1">
+<link rel="stylesheet" href="assets/css/style.css?v=5">
+<link rel="stylesheet" href="assets/css/themes.css?v=2">
 </head>
 <body>
 <div class="wrap">

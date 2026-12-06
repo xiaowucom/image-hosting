@@ -30,8 +30,8 @@ if (!empty($config['gallery_enabled'])) {
 <meta property="og:description" content="<?php echo h($config['site_desc']); ?>">
 <meta property="og:type" content="website">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="assets/css/style.css?v=4">
-<link rel="stylesheet" href="assets/css/themes.css?v=1">
+<link rel="stylesheet" href="assets/css/style.css?v=5">
+<link rel="stylesheet" href="assets/css/themes.css?v=2">
 </head>
 <body>
 <div class="wrap">
@@ -152,6 +152,6 @@ function toggleTheme() {
 }
 (function () { try { var s = localStorage.getItem('imghost_theme'); if (s) document.documentElement.setAttribute('data-theme', s); } catch (e) {} })();
 </script>
-<script src="assets/js/app.js?v=4"></script>
+<script src="assets/js/app.js?v=5"></script>
 </body>
 </html>

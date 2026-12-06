@@ -54,6 +54,16 @@
     } catch (e) {}
   }
 
+  /* v1.3.2：单条删除只删浏览器里的这条记录，服务器上的图不受影响（删图去后台） */
+  function removeMyUpload(id) {
+    if (!window.IMG_MY_UPLOADS) return;
+    try {
+      var list = JSON.parse(localStorage.getItem('imghost_my_uploads') || '[]');
+      localStorage.setItem('imghost_my_uploads', JSON.stringify(list.filter(function (x) { return x.id !== id; })));
+    } catch (e) {}
+    renderMyUploads();
+  }
+
   function renderMyUploads() {
     var box = document.getElementById('myUploads');
     if (!box || !window.IMG_MY_UPLOADS) return;
@@ -65,7 +75,8 @@
       var div = document.createElement('div');
       div.className = 'item';
       div.innerHTML = '<img src="' + escapeHtml(it.thumb_url || it.url) + '" alt="">' +
-        '<div class="meta">' + escapeHtml(it.name || '') + ' · ' + escapeHtml(it.size || '') + '</div><div class="links"></div>';
+        '<div class="body"><div class="meta">' + escapeHtml(it.name || '') + ' · ' + escapeHtml(it.size || '') + '</div><div class="links"></div></div>' +
+        '<button class="del" type="button">删除</button>';
       var links = div.querySelector('.links');
       var f = formats(it.url);
       Object.keys(f).forEach(function (k) {
@@ -74,6 +85,7 @@
         b.onclick = function () { copyText(f[k], b); };
         links.appendChild(b);
       });
+      div.querySelector('.del').onclick = function () { removeMyUpload(it.id); toast('已从记录中删除'); };
       box.appendChild(div);
     });
   }
@@ -83,9 +95,11 @@
     var div = document.createElement('div');
     div.className = 'item';
     div.innerHTML = '<img src="' + escapeHtml(it.thumb_url || it.url) + '" alt="" style="cursor:zoom-in">' +
-      '<div class="meta">' + escapeHtml(it.name || '') + ' · ' + escapeHtml(it.size || '') +
-      (it.width ? ' · ' + it.width + '×' + it.height : '') + (it.duplicate ? ' · 已存在，直接返回原链接' : '') + (it.pending ? ' · 待管理员审核，通过后公开' : '') + '</div><div class="links"></div>';
+      '<div class="body"><div class="meta">' + escapeHtml(it.name || '') + ' · ' + escapeHtml(it.size || '') +
+      (it.width ? ' · ' + it.width + '×' + it.height : '') + (it.duplicate ? ' · 已存在，直接返回原链接' : '') + (it.pending ? ' · 待管理员审核，通过后公开' : '') + '</div><div class="links"></div></div>' +
+      '<button class="del" type="button">删除</button>';
     div.querySelector('img').addEventListener('click', function () { openLightbox(it); });
+    div.querySelector('.del').onclick = function () { removeMyUpload(it.id); div.remove(); toast('已从记录中删除'); };
     var links = div.querySelector('.links');
     Object.keys(f).forEach(function (k) {
       var b = document.createElement('button');
