@@ -23,6 +23,7 @@ function settings_defaults()
         'allowed_ext' => 'jpg,jpeg,png,gif,webp',
         'thumb_width' => 320,
         'thumb_quality' => 80,
+        'medium_width' => 1024,
         'compress_quality' => 82,
         'convert_webp' => true,
         'storage' => 'local',
@@ -47,6 +48,14 @@ function settings_defaults()
         'allow_anonymous_upload' => true,
         'login_max_attempts' => 5,
         'login_lock_minutes' => 15,
+        'hotlink_enabled' => false,
+        'hotlink_domains' => '',
+        'ip_blacklist' => '',
+        'review_enabled' => false,
+        'upload_rules' => '仅支持 JPG / PNG / GIF / WebP，单张不超过 5MB；请勿上传违法、侵权内容。',
+        'theme_default' => 'minimal',
+        'theme_front' => '',
+        'theme_admin' => '',
     ];
 }
 
@@ -77,10 +86,11 @@ function settings_save(array $input)
     $defaults = settings_defaults();
     $current = settings_get_all();
     $out = $current;
-    $boolKeys = ['convert_webp', 'gallery_enabled', 'views_enabled', 'my_uploads_enabled', 'allow_remote_fetch', 'allow_anonymous_upload'];
-    $intKeys = ['max_size_mb', 'max_batch', 'thumb_width', 'thumb_quality', 'compress_quality', 'upload_rate_per_hour', 'storage_quota_mb', 'recycle_days', 'login_max_attempts', 'login_lock_minutes'];
+    $boolKeys = ['convert_webp', 'gallery_enabled', 'views_enabled', 'my_uploads_enabled', 'allow_remote_fetch', 'allow_anonymous_upload', 'hotlink_enabled', 'review_enabled'];
+    $intKeys = ['max_size_mb', 'max_batch', 'thumb_width', 'thumb_quality', 'medium_width', 'compress_quality', 'upload_rate_per_hour', 'storage_quota_mb', 'recycle_days', 'login_max_attempts', 'login_lock_minutes'];
     $ranges = [
         'max_size_mb' => [1, 100], 'max_batch' => [1, 20], 'thumb_width' => [120, 800],
+        'medium_width' => [200, 2000],
         'thumb_quality' => [10, 100], 'compress_quality' => [10, 100],
         'upload_rate_per_hour' => [0, 10000], 'storage_quota_mb' => [0, 1000000],
         'recycle_days' => [1, 365], 'login_max_attempts' => [3, 20], 'login_lock_minutes' => [1, 1440],
@@ -116,11 +126,21 @@ function settings_save(array $input)
         if ($k === 'dark_default' && !in_array($v, ['light', 'dark'], true)) {
             continue;
         }
+        if ($k === 'theme_default' && !in_array($v, ['minimal', 'apple', 'sakura', 'midnight'], true)) {
+            continue;
+        }
+        if (in_array($k, ['theme_front', 'theme_admin'], true) && !in_array($v, ['', 'minimal', 'apple', 'sakura', 'midnight'], true)) {
+            continue;
+        }
         if ($k === 'storage' && !in_array($v, ['local', 'oss', 'cos'], true)) {
             continue;
         }
         if ($k === 'base_url' || $k === 'oss_custom_domain' || $k === 'cos_custom_domain') {
             $out[$k] = rtrim(trim((string)$v), '/');
+            continue;
+        }
+        if (in_array($k, ['hotlink_domains', 'ip_blacklist', 'upload_rules'], true)) {
+            $out[$k] = is_string($v) ? mb_substr(trim($v), 0, 2000) : $v;
             continue;
         }
         $out[$k] = is_string($v) ? mb_substr(trim($v), 0, 200) : $v;
@@ -155,6 +175,7 @@ function settings_apply(array $config)
     $config['allowed_mime'] = array_values(array_filter($config['allowed_mime']));
     $config['thumb_width'] = $s['thumb_width'];
     $config['thumb_quality'] = $s['thumb_quality'];
+    $config['medium_width'] = $s['medium_width'];
     $config['compress_quality'] = $s['compress_quality'];
     $config['convert_webp'] = $s['convert_webp'];
     $config['storage'] = $s['storage'];
@@ -180,5 +201,15 @@ function settings_apply(array $config)
     $config['allow_anonymous_upload'] = $s['allow_anonymous_upload'];
     $config['login_max_attempts'] = $s['login_max_attempts'];
     $config['login_lock_minutes'] = $s['login_lock_minutes'];
+    // v1.3 防盗链 / IP 黑名单 / 上传审核
+    $config['hotlink_enabled'] = $s['hotlink_enabled'];
+    $config['hotlink_domains'] = $s['hotlink_domains'];
+    $config['ip_blacklist'] = $s['ip_blacklist'];
+    $config['review_enabled'] = $s['review_enabled'];
+    $config['upload_rules'] = $s['upload_rules'];
+    // v1.3 布局主题：默认主题两边一起改，前后台也可各自单独选（空=跟随默认）
+    $config['theme_default'] = $s['theme_default'];
+    $config['theme_front'] = $s['theme_front'];
+    $config['theme_admin'] = $s['theme_admin'];
     return $config;
 }

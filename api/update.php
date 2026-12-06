@@ -8,12 +8,14 @@ require_once __DIR__ . '/../lib/auth.php';
 $config = require __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../lib/helpers.php';
 require_once __DIR__ . '/../lib/updater.php';
+require_once __DIR__ . '/../lib/ops.php';
 
 if (!admin_logged_in()) {
     json_fail('请先登录管理员', 1, 401);
 }
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    $info = update_check();
+    // ?force=1 强制重新查 GitHub（忽略 1 小时缓存）
+    $info = update_check(!empty($_GET['force']));
     $info['local'] = app_version();
     json_ok($info);
 }
@@ -28,6 +30,7 @@ if (!extension_loaded('zip') || !extension_loaded('curl')) {
 }
 try {
     $result = update_run();
+    op_log('一键更新', '到 v' . $result['version'] . '，备份 ' . $result['backup']);
     json_ok($result, '已更新到 v' . $result['version'] . '（更新前备份：' . $result['backup'] . '）');
 } catch (Throwable $e) {
     json_fail('更新失败：' . $e->getMessage() . '（已尝试回滚到更新前状态）');

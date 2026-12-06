@@ -8,6 +8,7 @@ $config = require __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../lib/helpers.php';
 require_once __DIR__ . '/../lib/db.php';
 require_once __DIR__ . '/../lib/storage.php';
+require_once __DIR__ . '/../lib/ops.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     json_fail('仅支持 POST', 1, 405);
@@ -71,4 +72,5 @@ foreach ($ids as $id) {
     $ok++;
 }
 $verb = $action === 'restore' ? '已恢复' : ($action === 'hard' ? '已彻底删除' : '已移入回收站');
+op_log('批量' . $verb, $ok . ' 张（失败 ' . $fail . ' 张）');
 json_ok(['done' => $ok, 'failed' => $fail], "{$verb} {$ok} 张" . ($fail ? "，失败 {$fail} 张" : ''));

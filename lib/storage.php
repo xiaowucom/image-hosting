@@ -12,6 +12,8 @@ interface StorageInterface
     public function delete($key);
     /** 由键名拼出可访问 URL */
     public function url($key);
+    /** 下载文件到本地临时路径（存储迁移用），成功返回 true */
+    public function download($key, $destPath);
 }
 
 require_once __DIR__ . '/helpers.php';
@@ -22,7 +24,13 @@ require_once __DIR__ . '/../config/storage_cos.php';
 /** 按配置返回对应的存储实例 */
 function storage(array $config)
 {
-    switch ($config['storage'] ?? 'local') {
+    return storage_named($config['storage'] ?? 'local', $config);
+}
+
+/** 按指定类型返回存储实例（存储迁移用，不依赖当前配置的 storage） */
+function storage_named($type, array $config)
+{
+    switch ($type) {
         case 'oss':
             return new OssStorage($config);
         case 'cos':

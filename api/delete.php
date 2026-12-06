@@ -11,6 +11,7 @@ $config = require __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../lib/helpers.php';
 require_once __DIR__ . '/../lib/db.php';
 require_once __DIR__ . '/../lib/storage.php';
+require_once __DIR__ . '/../lib/ops.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     json_fail('仅支持 POST', 1, 405);
@@ -30,6 +31,7 @@ if (!$row) {
 
 if ($action === 'restore') {
     db_restore_image($id);
+    op_log('恢复图片', '#' . $id . ' ' . $row['original_name']);
     json_ok([], '已恢复');
 }
 
@@ -38,6 +40,7 @@ if ($action === 'trash') {
         json_fail('图片已在回收站');
     }
     db_trash_image($id);
+    op_log('移入回收站', '#' . $id . ' ' . $row['original_name']);
     json_ok([], '已移入回收站，' . ($config['recycle_days'] ?? 30) . ' 天内可恢复');
 }
 
@@ -53,4 +56,5 @@ try {
     json_fail('数据库记录已删，但存储文件删除失败：' . $e->getMessage());
 }
 db_delete_image($id);
+op_log('彻底删除图片', '#' . $id . ' ' . $row['original_name']);
 json_ok([], '已彻底删除');

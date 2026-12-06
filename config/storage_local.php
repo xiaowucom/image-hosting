@@ -51,6 +51,19 @@ class LocalStorage implements StorageInterface
         return true;
     }
 
+    public function download($key, $destPath)
+    {
+        $key = $this->safeKey($key);
+        $file = $this->root . '/' . $key;
+        if (!is_file($file)) {
+            throw new RuntimeException('本地文件不存在：' . $key);
+        }
+        if (!copy($file, $destPath)) {
+            throw new RuntimeException('本地文件读取失败：' . $key);
+        }
+        return true;
+    }
+
     public function url($key)
     {
         $key = $this->safeKey($key);

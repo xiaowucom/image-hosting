@@ -25,6 +25,12 @@ list($rateOk, $rateMsg) = upload_rate_check(client_ip(), $config['upload_rate_pe
 if (!$rateOk) {
     json_fail($rateMsg);
 }
+// v1.3 上传 IP 黑名单（管理员不受限）
+if (!admin_logged_in() && ip_is_blocked(client_ip(), $config['ip_blacklist'] ?? '')) {
+    json_fail('你的 IP 已被禁止上传');
+}
+// v1.3 上传审核：开了审核时，非管理员的拉取先进入待审核状态
+$needsReview = !empty($config['review_enabled']) && !admin_logged_in();
 
 $urls = [];
 if (!empty($_POST['urls'])) {
@@ -53,7 +59,7 @@ foreach ($urls as $url) {
     try {
         $tmp = fetch_remote_image($url, $config);
         $name = basename(parse_url($url, PHP_URL_PATH) ?: 'remote.jpg');
-        $item = save_uploaded_image($tmp, $name, $config);
+        $item = save_uploaded_image($tmp, $name, $config, $needsReview);
         @unlink($tmp);
         $results[] = $item;
         if (empty($item['duplicate'])) {

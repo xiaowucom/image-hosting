@@ -43,12 +43,19 @@ function validate_image_file($tmpPath, array $config)
 /**
  * 保存一个已校验的临时文件到存储，并写数据库记录。
  * $originalName 仅用于后台展示，不参与任何路径拼接。
+ * $pending 为 true 时图片进入待审核状态（v1.3 上传审核），不公开、不计数。
  */
-function save_uploaded_image($tmpPath, $originalName, array $config)
+function save_uploaded_image($tmpPath, $originalName, array $config, $pending = false)
 {
     $check = validate_image_file($tmpPath, $config);
-    // v1.1：先压缩 / 转 WebP（就地改写临时文件），再按最终格式入库
     require_once __DIR__ . '/image.php';
+    // v1.3：手机照片按 EXIF 自动转正（先转正再压缩，宽高随之修正）
+    $fixed = img_fix_orientation($tmpPath, $check['mime'], $check['width'], $check['height']);
+    if ($fixed !== null) {
+        $check['width'] = $fixed['width'];
+        $check['height'] = $fixed['height'];
+    }
+    // v1.1：先压缩 / 转 WebP（就地改写临时文件），再按最终格式入库
     $compressed = img_compress_in_place($tmpPath, $check, $config);
     if ($compressed !== null) {
         $check = $compressed;
@@ -68,11 +75,15 @@ function save_uploaded_image($tmpPath, $originalName, array $config)
                 'width' => (int)$existing['width'],
                 'height' => (int)$existing['height'],
                 'duplicate' => true,
+                'pending' => false,
+                'medium_url' => $existing['medium_url'] ?? '',
             ];
         }
     }
     // v1.1：生成缩略图（最长边 thumb_width，默认 320px）
     $thumb = img_make_thumb($tmpPath, $check['mime'], $check['width'], $check['height'], $config);
+    // v1.3：生成中图（最长边 medium_width，默认 1024px；小图不生成）
+    $medium = img_make_medium($tmpPath, $check['mime'], $check['width'], $check['height'], $config);
     // 注意：put() 会把临时文件移走，所以大小要先读出来
     $size = filesize($tmpPath) ?: 0;
     $key = date('Y') . '/' . date('m') . '/' . random_filename($check['ext']);
@@ -95,6 +106,22 @@ function save_uploaded_image($tmpPath, $originalName, array $config)
             }
         }
     }
+    $mediumPath = '';
+    $mediumUrl = '';
+    if ($medium !== null) {
+        try {
+            $mediumKey = 'medium/' . date('Y') . '/' . date('m') . '/' . random_filename($medium['ext']);
+            $mediumUrl = $store->put($medium['path'], $mediumKey);
+            $mediumPath = $mediumKey;
+        } catch (Throwable $e) {
+            $mediumPath = '';
+            $mediumUrl = '';
+        } finally {
+            if (is_file($medium['path'])) {
+                @unlink($medium['path']);
+            }
+        }
+    }
     $id = db_insert_image([
         'filename'      => basename($key),
         'original_name' => mb_substr((string)$originalName, 0, 120),
@@ -106,18 +133,23 @@ function save_uploaded_image($tmpPath, $originalName, array $config)
         'url'           => $url,
         'thumb_path'    => $thumbPath,
         'thumb_url'     => $thumbUrl,
+        'medium_path'   => $mediumPath,
+        'medium_url'    => $mediumUrl,
         'hash'          => $hash,
+        'pending'       => $pending ? 1 : 0,
     ]);
     return [
         'id'        => $id,
         'url'       => $url,
         'thumb_url' => $thumbUrl ?: $url,
+        'medium_url' => $mediumUrl,
         'name'      => basename($key),
         'size'      => format_size($size),
         'size_bytes' => $size,
         'width'     => $check['width'],
         'height'    => $check['height'],
         'duplicate' => false,
+        'pending'   => $pending ? true : false,
     ];
 }
 

@@ -48,7 +48,7 @@
     try {
       var list = JSON.parse(localStorage.getItem('imghost_my_uploads') || '[]');
       list = list.filter(function (x) { return x.id !== it.id; });
-      list.unshift({ id: it.id, url: it.url, thumb_url: it.thumb_url || it.url, name: it.name, size: it.size });
+      list.unshift({ id: it.id, url: it.url, thumb_url: it.thumb_url || it.url, medium_url: it.medium_url || '', name: it.name, size: it.size });
       localStorage.setItem('imghost_my_uploads', JSON.stringify(list.slice(0, 50)));
       renderMyUploads();
     } catch (e) {}
@@ -84,7 +84,7 @@
     div.className = 'item';
     div.innerHTML = '<img src="' + escapeHtml(it.thumb_url || it.url) + '" alt="" style="cursor:zoom-in">' +
       '<div class="meta">' + escapeHtml(it.name || '') + ' · ' + escapeHtml(it.size || '') +
-      (it.width ? ' · ' + it.width + '×' + it.height : '') + (it.duplicate ? ' · 已存在，直接返回原链接' : '') + '</div><div class="links"></div>';
+      (it.width ? ' · ' + it.width + '×' + it.height : '') + (it.duplicate ? ' · 已存在，直接返回原链接' : '') + (it.pending ? ' · 待管理员审核，通过后公开' : '') + '</div><div class="links"></div>';
     div.querySelector('img').addEventListener('click', function () { openLightbox(it); });
     var links = div.querySelector('.links');
     Object.keys(f).forEach(function (k) {
@@ -93,6 +93,16 @@
       b.onclick = function () { copyText(f[k], b); };
       links.appendChild(b);
     });
+    if (it.medium_url) {
+      var mb = document.createElement('button');
+      mb.className = 'chip'; mb.type = 'button'; mb.textContent = '复制中图直链';
+      mb.onclick = function () { copyText(it.medium_url, mb); };
+      links.appendChild(mb);
+      var mm = document.createElement('button');
+      mm.className = 'chip'; mm.type = 'button'; mm.textContent = '复制中图 Markdown';
+      mm.onclick = function () { copyText('![](' + it.medium_url + ')', mm); };
+      links.appendChild(mm);
+    }
     result.prepend(div);
     saveMyUpload(it);
   }
@@ -125,46 +135,166 @@
     });
   }
 
+  /* v1.3 上传前校验：逐张给原因，不合规的跳过、合规的继续传 */
+  function precheckFiles(files) {
+    var ok = [], bad = [];
+    var maxSize = window.IMG_MAX_SIZE || 5242880;
+    var maxText = window.IMG_MAX_SIZE_TEXT || '5 MB';
+    Array.prototype.forEach.call(files, function (f) {
+      if (!f) return;
+      var name = f.name || '未命名文件';
+      var isHeic = /\.hei[cf]$/i.test(name) || f.type === 'image/heic' || f.type === 'image/heif';
+      if (isHeic) { bad.push(name + '：HEIC 格式不支持，请先转成 JPG 再传（手机相册里选“最兼容”导出，或用系统自带转换）'); return; }
+      if (f.type.indexOf('image/') !== 0) { bad.push(name + '：不是图片文件，仅支持 JPG / PNG / GIF / WebP'); return; }
+      if (f.size > maxSize) { bad.push(name + '：文件太大（' + (f.size / 1024 / 1024).toFixed(1) + ' MB），单张最大 ' + maxText); return; }
+      ok.push(f);
+    });
+    return { ok: ok, bad: bad };
+  }
+  function showProgress(done, total, pct, label) {
+    if (!bar) return;
+    bar.style.display = 'block';
+    fill.style.width = pct + '%';
+    var t = document.getElementById('progressText');
+    if (t) { t.style.display = 'block'; t.textContent = label || ('正在上传第 ' + (done + 1) + ' / ' + total + ' 张 · ' + pct + '%'); }
+  }
+  function hideProgress() {
+    if (bar) { bar.style.display = 'none'; fill.style.width = '0'; }
+    var t = document.getElementById('progressText');
+    if (t) { t.style.display = 'none'; t.textContent = ''; }
+    if (cancelBtn) cancelBtn.style.display = 'none';
+  }
+  /* v1.3：一张一张顺序传，单张网络失败自动重试 3 次，失败原因逐张显示 */
   function uploadFiles(files) {
-    files = Array.prototype.filter.call(files, function (f) { return f && f.type.indexOf('image/') === 0; });
-    if (!files.length) { toast('请选择图片文件（JPG / PNG / GIF / WebP）', false); return; }
-    if (files.length > (window.IMG_MAX_BATCH || 10)) { toast('一次最多上传 ' + (window.IMG_MAX_BATCH || 10) + ' 张', false); return; }
-    showPreview(files);
-    var fd = new FormData();
-    files.forEach(function (f) { fd.append('file[]', f); });
-    bar.style.display = 'block'; fill.style.width = '10%';
+    var checked = precheckFiles(files);
+    if (checked.bad.length) toast(checked.bad.join('\n'), false);
+    var queue = checked.ok;
+    if (!queue.length) return;
+    if (queue.length > (window.IMG_MAX_BATCH || 10)) { toast('一次最多上传 ' + (window.IMG_MAX_BATCH || 10) + ' 张', false); return; }
+    showPreview(queue);
     if (cancelBtn) cancelBtn.style.display = 'inline-block';
-    var xhr = new XMLHttpRequest();
-    currentXhr = xhr;
-    xhr.open('POST', 'api/upload.php', true);
-    xhr.upload.onprogress = function (e) {
-      if (e.lengthComputable) fill.style.width = Math.round(e.loaded / e.total * 100) + '%';
-    };
-    xhr.onload = function () {
-      bar.style.display = 'none'; fill.style.width = '0';
-      if (cancelBtn) cancelBtn.style.display = 'none';
-      if (previewRow) previewRow.innerHTML = '';
-      var res; try { res = JSON.parse(xhr.responseText); } catch (e) { toast('服务器返回异常，请检查 PHP 环境', false); return; }
-      if (res.code !== 0 || !res.data || !res.data.items) { toast(res.msg || '上传失败', false); return; }
-      res.data.items.forEach(addItem);
-      toast(res.data.errors && res.data.errors.length ? '部分上传成功' : '上传成功');
-      if (res.data.errors && res.data.errors.length) toast(res.data.errors.join('\n'), false);
-    };
-    xhr.onerror = function () { bar.style.display = 'none'; if (cancelBtn) cancelBtn.style.display = 'none'; toast('网络错误，上传失败', false); };
-    xhr.onabort = function () { bar.style.display = 'none'; if (cancelBtn) cancelBtn.style.display = 'none'; toast('已取消上传'); };
-    xhr.send(fd);
+    var done = 0, failed = 0, errors = checked.bad.slice();
+    var cancelled = false;
+    if (cancelBtn) cancelBtn.onclick = function () { cancelled = true; if (currentXhr) currentXhr.abort(); };
+    function uploadOne(i) {
+      if (cancelled) { hideProgress(); toast('已取消上传'); return; }
+      if (i >= queue.length) {
+        hideProgress();
+        if (previewRow) previewRow.innerHTML = '';
+        toast(failed ? '上传完成：成功 ' + (done - failed) + ' 张，失败 ' + failed + ' 张' : '上传成功', !failed);
+        if (errors.length) toast(errors.join('\n'), false);
+        refreshQuota();
+        return;
+      }
+      var f = queue[i];
+      var attempt = 0;
+      function sendAttempt() {
+        attempt++;
+        var fd = new FormData();
+        fd.append('file[]', f);
+        var xhr = new XMLHttpRequest();
+        currentXhr = xhr;
+        xhr.open('POST', 'api/upload.php', true);
+        xhr.upload.onprogress = function (e) {
+          if (e.lengthComputable) {
+            var pct = Math.round(((i + e.loaded / e.total) / queue.length) * 100);
+            showProgress(i, queue.length, pct);
+          }
+        };
+        xhr.onload = function () {
+          var res; try { res = JSON.parse(xhr.responseText); } catch (e) { res = null; }
+          if (!res) { return retryOrFail('服务器返回异常'); }
+          if (res.code !== 0) { return failFile(res.msg || '上传失败'); }
+          if (res.data && res.data.items) res.data.items.forEach(addItem);
+          if (res.data && res.data.errors) res.data.errors.forEach(function (m) { errors.push(f.name + '：' + m); failed++; });
+          done++;
+          uploadOne(i + 1);
+        };
+        xhr.onerror = function () { retryOrFail('网络错误'); };
+        xhr.onabort = function () {
+          if (cancelled) { hideProgress(); toast('已取消上传'); return; }
+          retryOrFail('网络中断');
+        };
+        xhr.send(fd);
+        function retryOrFail(msg) {
+          if (attempt < 3 && !cancelled) {
+            showProgress(i, queue.length, Math.round(i / queue.length * 100), '网络不稳，正在重试第 ' + (attempt + 1) + ' 次：' + f.name);
+            setTimeout(sendAttempt, 1000);
+          } else {
+            failFile(msg);
+          }
+        }
+        function failFile(msg) {
+          errors.push(f.name + '：' + msg);
+          failed++;
+          done++;
+          uploadOne(i + 1);
+        }
+      }
+      sendAttempt();
+    }
+    uploadOne(0);
+  }
+  /* v1.3：文件夹拖拽上传（webkitGetAsEntry 递归读目录，不支持的浏览器退回文件列表） */
+  function collectDroppedFiles(dt, cb) {
+    var items = dt.items ? Array.prototype.slice.call(dt.items) : [];
+    var entries = [];
+    items.forEach(function (item) {
+      if (item.webkitGetAsEntry) { var en = item.webkitGetAsEntry(); if (en) entries.push(en); }
+    });
+    if (!entries.length) { cb(dt.files); return; }
+    var out = [];
+    var pending = entries.length;
+    function walk(entry, done) {
+      if (entry.isFile) {
+        entry.file(function (f) { out.push(f); done(); }, function () { done(); });
+      } else if (entry.isDirectory) {
+        var reader = entry.createReader();
+        var batch = [];
+        (function readBatch() {
+          reader.readEntries(function (res) {
+            if (!res.length) {
+              if (!batch.length) return done();
+              var left = batch.length;
+              batch.forEach(function (e) { walk(e, function () { if (--left === 0) done(); }); });
+              return;
+            }
+            batch = batch.concat(res);
+            readBatch();
+          }, function () { done(); });
+        })();
+      } else { done(); }
+    }
+    entries.forEach(function (en) { walk(en, function () { if (--pending === 0) cb(out); }); });
+  }
+  /* v1.3：上传页显示剩余空间 */
+  function refreshQuota() {
+    var el = document.getElementById('quotaInfo');
+    if (!el) return;
+    fetch('api/quota.php').then(function (r) { return r.json(); }).then(function (res) {
+      if (res.code !== 0 || !res.data) { el.textContent = ''; return; }
+      var usedText = res.data.used_mb + ' MB';
+      el.textContent = res.data.quota_mb > 0
+        ? '已用 ' + usedText + ' / 配额 ' + res.data.quota_mb + ' MB，剩余 ' + res.data.remaining_mb + ' MB'
+        : '已用 ' + usedText + '（存储不限量）';
+    }).catch(function () {});
   }
 
-  if (cancelBtn) cancelBtn.addEventListener('click', function () { if (currentXhr) currentXhr.abort(); });
   drop.addEventListener('click', function () { input.click(); });
   input.addEventListener('change', function () { uploadFiles(input.files); input.value = ''; });
+  var folderInput = document.getElementById('folderInput');
+  var folderBtn = document.getElementById('folderBtn');
+  if (folderBtn && folderInput) {
+    folderBtn.addEventListener('click', function () { folderInput.click(); });
+    folderInput.addEventListener('change', function () { uploadFiles(folderInput.files); folderInput.value = ''; });
+  }
   ['dragenter', 'dragover'].forEach(function (ev) {
     drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); });
   });
   ['dragleave', 'drop'].forEach(function (ev) {
     drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('over'); });
   });
-  drop.addEventListener('drop', function (e) { uploadFiles(e.dataTransfer.files); });
+  drop.addEventListener('drop', function (e) { collectDroppedFiles(e.dataTransfer, uploadFiles); });
   document.addEventListener('paste', function (e) {
     var items = (e.clipboardData || window.clipboardData).items || [];
     var files = [];
@@ -196,4 +326,5 @@
     renderMyUploads(); toast('已清空上传记录');
   });
   renderMyUploads();
+  refreshQuota();
 })();

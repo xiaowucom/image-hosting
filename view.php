@@ -8,12 +8,20 @@
 require_once __DIR__ . '/lib/db.php';
 $id = (int)($_GET['id'] ?? 0);
 $row = $id > 0 ? db_get_image($id) : null;
-if (!$row || $row['deleted_at'] !== '') {
+if (!$row || $row['deleted_at'] !== '' || !empty($row['pending'])) {
     http_response_code(404);
     echo '图片不存在';
     exit;
 }
 $config = require __DIR__ . '/config/config.php';
+// v1.3 防盗链：外链引用本站 view.php 链接时拦掉
+require_once __DIR__ . '/lib/hotlink.php';
+list($hotOk, $hotMsg) = hotlink_check($config);
+if (!$hotOk) {
+    http_response_code(403);
+    echo $hotMsg;
+    exit;
+}
 if (!empty($config['views_enabled'])) {
     db_hit_view($id);
 }

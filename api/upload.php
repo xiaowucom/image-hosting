@@ -32,6 +32,12 @@ list($rateOk, $rateMsg) = upload_rate_check(client_ip(), $config['upload_rate_pe
 if (!$rateOk) {
     json_fail($rateMsg);
 }
+// v1.3 上传 IP 黑名单（管理员不受限）
+if (!admin_logged_in() && ip_is_blocked(client_ip(), $config['ip_blacklist'] ?? '')) {
+    json_fail('你的 IP 已被禁止上传');
+}
+// v1.3 上传审核：开了审核时，非管理员的上传先进入待审核状态
+$needsReview = !empty($config['review_enabled']) && !admin_logged_in() && !$isExternal;
 
 // 兼容 PicGo / 其他工具的文件字段名：file 优先，其次 image，再取第一个文件字段
 $fileKey = null;
@@ -71,7 +77,7 @@ foreach ($list['name'] as $i => $name) {
         if (!$qOk) {
             throw new RuntimeException($qMsg);
         }
-        $item = save_uploaded_image($list['tmp_name'][$i], $name, $config);
+        $item = save_uploaded_image($list['tmp_name'][$i], $name, $config, $needsReview);
         $results[] = $item;
         if (empty($item['duplicate'])) {
             upload_rate_hit(client_ip());

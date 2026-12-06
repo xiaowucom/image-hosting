@@ -50,6 +50,94 @@ function img_save($im, $path, $mime, $quality)
 }
 
 /**
+ * v1.3 手机照片自动转正：按 EXIF Orientation 把 JPEG 转正（就地改写）。
+ * 只处理 image/jpeg 且 PHP 有 exif 扩展时；返回转正后的 [width, height]，不需转返回 null。
+ */
+function img_fix_orientation($tmpPath, $mime, $width, $height)
+{
+    if ($mime !== 'image/jpeg' || !function_exists('exif_read_data')) {
+        return null;
+    }
+    $exif = @exif_read_data($tmpPath);
+    $orient = (int)($exif['Orientation'] ?? 1);
+    if ($orient < 2 || $orient > 8) {
+        return null;
+    }
+    $im = img_load($tmpPath, $mime);
+    if ($im === false || $im === null) {
+        return null;
+    }
+    // 3: 180°, 6: 顺时针 90°, 8: 逆时针 90°；2/4/5/7 带镜像
+    switch ($orient) {
+        case 2: imageflip($im, IMG_FLIP_HORIZONTAL); break;
+        case 3: $im = imagerotate($im, 180, 0); break;
+        case 4: imageflip($im, IMG_FLIP_VERTICAL); break;
+        case 5: imageflip($im, IMG_FLIP_HORIZONTAL); $im = imagerotate($im, 270, 0); break;
+        case 6: $im = imagerotate($im, 270, 0); break;
+        case 7: imageflip($im, IMG_FLIP_HORIZONTAL); $im = imagerotate($im, 90, 0); break;
+        case 8: $im = imagerotate($im, 90, 0); break;
+    }
+    $out = tempnam(sys_get_temp_dir(), 'imghost_ori_');
+    $ok = imagejpeg($im, $out, 92);
+    imagedestroy($im);
+    if (!$ok || !is_file($out) || filesize($out) === 0) {
+        @unlink($out);
+        return null;
+    }
+    if (!@rename($out, $tmpPath)) {
+        @unlink($out);
+        return null;
+    }
+    $swap = in_array($orient, [5, 6, 7, 8], true);
+    return ['width' => $swap ? $height : $width, 'height' => $swap ? $width : $height];
+}
+
+/**
+ * 生成中图：最长边 $maxSide px（默认 1024），等比缩放，不放大。
+ * 返回临时文件路径（调用方负责上传后删除）；失败返回 null。
+ * 格式与原图最终格式一致（WebP 转换后就是 WebP）。
+ */
+function img_make_medium($srcPath, $mime, $width, $height, array $config)
+{
+    if (!extension_loaded('gd')) {
+        return null;
+    }
+    $maxSide = (int)($config['medium_width'] ?? 1024);
+    if ($maxSide <= 0) {
+        $maxSide = 1024;
+    }
+    if (max($width, $height) <= $maxSide) {
+        return null; // 本来就比中图小，不用再生成
+    }
+    $scale = $maxSide / max(1, max($width, $height));
+    $mw = max(1, (int)round($width * $scale));
+    $mh = max(1, (int)round($height * $scale));
+    $src = img_load($srcPath, $mime);
+    if ($src === false || $src === null) {
+        return null;
+    }
+    $med = imagecreatetruecolor($mw, $mh);
+    if (in_array($mime, ['image/png', 'image/webp', 'image/gif'], true)) {
+        imagealphablending($med, false);
+        imagesavealpha($med, true);
+        $transparent = imagecolorallocatealpha($med, 0, 0, 0, 127);
+        imagefill($med, 0, 0, $transparent);
+    }
+    imagecopyresampled($med, $src, 0, 0, 0, 0, $mw, $mh, $width, $height);
+    imagedestroy($src);
+    $ext = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'][$mime] ?? 'jpg';
+    $tmp = tempnam(sys_get_temp_dir(), 'imghost_med_') . '.' . $ext;
+    $quality = (int)($config['compress_quality'] ?? 82);
+    $ok = img_save($med, $tmp, $mime, $quality);
+    imagedestroy($med);
+    if (!$ok || !is_file($tmp) || filesize($tmp) === 0) {
+        @unlink($tmp);
+        return null;
+    }
+    return ['path' => $tmp, 'ext' => $ext, 'width' => $mw, 'height' => $mh];
+}
+
+/**
  * 原图压缩 / 转 WebP：就地改写 $tmpPath。
  * 返回 [ext, mime, width, height]；不需要处理或处理失败时返回 null（调用方保留原值）。
  */

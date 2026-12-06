@@ -121,6 +121,39 @@ function upload_rate_hit($ip)
 
 /** ---------- 存储配额 ---------- */
 /** 返回 [是否允许, 原因]；配额 MB，0 = 不限；$newBytes 为本次要新增的字节 */
+/** ---------- 上传 IP 黑名单 v1.3 ---------- */
+/** $list：逗号/换行分隔的 IP，支持单个 IP 与 CIDR（如 1.2.3.0/24）。管理员不受限。 */
+function ip_is_blocked($ip, $list)
+{
+    $ip = trim((string)$ip);
+    if ($ip === '' || $ip === 'unknown') {
+        return false;
+    }
+    $entries = preg_split('/[,\r\n]+/', (string)$list, -1, PREG_SPLIT_NO_EMPTY);
+    $long = ip2long($ip);
+    foreach ($entries as $e) {
+        $e = trim($e);
+        if ($e === '') {
+            continue;
+        }
+        if (strpos($e, '/') !== false) {
+            list($net, $bits) = explode('/', $e, 2);
+            $bits = (int)$bits;
+            $netLong = ip2long(trim($net));
+            if ($long === false || $netLong === false || $bits < 0 || $bits > 32) {
+                continue;
+            }
+            $mask = $bits === 0 ? 0 : (~0 << (32 - $bits));
+            if (($long & $mask) === ($netLong & $mask)) {
+                return true;
+            }
+        } elseif ($e === $ip) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function storage_quota_check($pdo, $quotaMb, $newBytes)
 {
     $quotaMb = (int)$quotaMb;

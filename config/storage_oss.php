@@ -50,6 +50,31 @@ class OssStorage implements StorageInterface
         return true;
     }
 
+    /** 从公开读 URL 下载（迁移用；Bucket 需开启公开读，私有 Bucket 会失败） */
+    public function download($key, $destPath)
+    {
+        $url = $this->url($key);
+        $fp = fopen($destPath, 'w');
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_FILE => $fp,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 3,
+            CURLOPT_TIMEOUT => 60,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_USERAGENT => 'ImageHost-Migrate/1.0',
+        ]);
+        $ok = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        fclose($fp);
+        if (!$ok || $code !== 200 || filesize($destPath) === 0) {
+            @unlink($destPath);
+            throw new RuntimeException('OSS 下载失败（HTTP ' . $code . '）：' . $key . '（Bucket 需公开读）');
+        }
+        return true;
+    }
+
     public function url($key)
     {
         $c = $this->config['oss'];

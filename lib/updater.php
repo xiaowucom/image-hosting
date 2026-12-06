@@ -17,7 +17,7 @@ function app_version()
     return is_file($f) ? trim(file_get_contents($f)) : '1.0.0';
 }
 
-function update_http_get($url, $timeout = 15)
+function update_http_get($url, $timeout = 8)
 {
     $ch = curl_init($url);
     curl_setopt_array($ch, [
@@ -25,7 +25,7 @@ function update_http_get($url, $timeout = 15)
         CURLOPT_FOLLOWLOCATION => true,
         CURLOPT_MAXREDIRS => 3,
         CURLOPT_TIMEOUT => $timeout,
-        CURLOPT_CONNECTTIMEOUT => 8,
+        CURLOPT_CONNECTTIMEOUT => 5,
         CURLOPT_USERAGENT => 'ImageHost-Updater/1.0',
         CURLOPT_HTTPHEADER => ['Accept: application/vnd.github+json'],
     ]);
@@ -35,10 +35,31 @@ function update_http_get($url, $timeout = 15)
     return ($body === false || $code >= 400) ? null : $body;
 }
 
-/** 查最新版：返回 ['version'=>..., 'tag'=>..., 'notes'=>..., 'zip_url'=>..., 'has_update'=>bool] */
-function update_check()
+/** 查最新版：返回 ['version'=>..., 'tag'=>..., 'notes'=>..., 'zip_url'=>..., 'has_update'=>bool]
+ *  v1.3：国内服务器访问 GitHub 时好时坏，之前每次点检查都现查两次 GitHub、
+ *  超时又长（15 秒×2），页面看起来像卡死。现在结果缓存 1 小时，超时改成 8 秒，
+ *  查版顺序：Release API → jsDelivr（国内快）→ Contents API → 放弃比对。 */
+function update_check($force = false)
 {
     $local = app_version();
+    $cacheFile = __DIR__ . '/../data/update_check_cache.json';
+    if (!$force && is_file($cacheFile)) {
+        $cached = json_decode(file_get_contents($cacheFile), true);
+        if (is_array($cached) && isset($cached['time']) && time() - $cached['time'] < 3600 && isset($cached['result'])) {
+            $cached['result']['cached'] = true;
+            $cached['result']['has_update'] = version_compare($cached['result']['version'], $local, '>');
+            return $cached['result'];
+        }
+    }
+    $result = update_check_live($local);
+    @file_put_contents($cacheFile, json_encode(['time' => time(), 'result' => $result], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX);
+    @chmod($cacheFile, 0600);
+    $result['cached'] = false;
+    return $result;
+}
+
+function update_check_live($local)
+{
     $body = update_http_get(IMG_UPDATE_API);
     if ($body !== null) {
         $rel = json_decode($body, true);
@@ -54,7 +75,22 @@ function update_check()
             ];
         }
     }
-    // 没发过 Release（API 返回 404）或限流时，再试 Contents API 读 main 分支的 VERSION 文件直接比版本
+    // 没发过 Release（API 返回 404）或限流时，先试 jsDelivr 读 main 分支的 VERSION（国内访问快）
+    $jsd = update_http_get('https://cdn.jsdelivr.net/gh/' . IMG_UPDATE_REPO . '@main/VERSION');
+    if ($jsd !== null) {
+        $remote = trim($jsd);
+        if (preg_match('/^\d+\.\d+\.\d+$/', $remote)) {
+            return [
+                'version' => $remote,
+                'tag' => 'v' . $remote,
+                'notes' => '仓库暂无 Release，按 main 分支版本号比对（jsDelivr）。',
+                'zip_url' => IMG_UPDATE_ZIP,
+                'has_update' => version_compare($remote, $local, '>'),
+                'source' => 'jsdelivr',
+            ];
+        }
+    }
+    // 再试 Contents API 读 main 分支的 VERSION 文件直接比版本
     // 注意：不用 raw.githubusercontent.com——部分服务器连不上它，Contents API 走 api.github.com 更稳
     $body = update_http_get('https://api.github.com/repos/' . IMG_UPDATE_REPO . '/contents/VERSION?ref=main');
     if ($body !== null) {
@@ -121,55 +157,77 @@ function update_backup($root)
     return $file;
 }
 
-/** 执行更新：下载 → 备份 → 替换（跳过 config.php / data/ / uploads/）→ 返回新版本 */
-function update_run()
+/** 校验更新包：拒绝目录穿越条目，解压后确认是图床程序包。返回 ['tmpDir'=>..., 'src'=>..., 'version'=>...] */
+function update_validate_zip($tmpZip)
 {
-    $root = realpath(__DIR__ . '/..');
-    $tmpZip = tempnam(sys_get_temp_dir(), 'imghost_update_') . '.zip';
+    $zip = new ZipArchive();
+    if ($zip->open($tmpZip) !== true) {
+        throw new RuntimeException('更新包损坏，无法解压');
+    }
+    // 防 zip-slip：拒绝含 .. 或绝对路径的条目
+    for ($i = 0; $i < $zip->numFiles; $i++) {
+        $name = $zip->getNameIndex($i);
+        if ($name === false || strpos($name, '..') !== false || $name[0] === '/' || $name[0] === '\\') {
+            $zip->close();
+            throw new RuntimeException('更新包包含非法路径，已拒绝');
+        }
+    }
     $tmpDir = sys_get_temp_dir() . '/imghost_update_' . uniqid();
-    $backupFile = null;
-    try {
-        if (!class_exists('ZipArchive')) {
-            throw new RuntimeException('服务器未安装 Zip 扩展，无法解压更新包');
-        }
-        $info = update_check();
-        $zipUrl = $info['zip_url'];
-        $fp = fopen($tmpZip, 'w');
-        $ch = curl_init($zipUrl);
-        curl_setopt_array($ch, [
-            CURLOPT_FILE => $fp,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_MAXREDIRS => 3,
-            CURLOPT_TIMEOUT => 120,
-            CURLOPT_CONNECTTIMEOUT => 10,
-            CURLOPT_USERAGENT => 'ImageHost-Updater/1.0',
-        ]);
-        $ok = curl_exec($ch);
-        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-        fclose($fp);
-        if (!$ok || $code >= 400 || filesize($tmpZip) < 1000) {
-            throw new RuntimeException('更新包下载失败（HTTP ' . $code . '），请检查服务器能否访问 GitHub');
-        }
-        // 先备份，失败则直接停，不动任何文件
-        $backupFile = update_backup($root);
-        // 解压到临时目录
-        mkdir($tmpDir, 0755, true);
-        $zip = new ZipArchive();
-        if ($zip->open($tmpZip) !== true) {
-            throw new RuntimeException('更新包损坏，无法解压');
-        }
-        $zip->extractTo($tmpDir);
-        $zip->close();
-        // GitHub zip 顶层是 image-hosting-main/ 或 xiaowucom-image-hosting-xxx/
+    mkdir($tmpDir, 0755, true);
+    $zip->extractTo($tmpDir);
+    $zip->close();
+    // 顶层可能直接是程序文件，也可能是 GitHub zip 的 image-hosting-main/ 子目录
+    $src = $tmpDir;
+    if (!is_file($src . '/index.php') || !is_file($src . '/VERSION')) {
         $subdirs = array_filter(glob($tmpDir . '/*'), 'is_dir');
         if (!$subdirs) {
             throw new RuntimeException('更新包结构异常');
         }
         $src = reset($subdirs);
-        if (!is_file($src . '/index.php') || !is_file($src . '/VERSION')) {
-            throw new RuntimeException('更新包里没有图床程序文件，更新已中止（已备份，未改动）');
+    }
+    if (!is_file($src . '/index.php') || !is_file($src . '/VERSION')) {
+        throw new RuntimeException('更新包里没有图床程序文件，更新已中止（已备份，未改动）');
+    }
+    $ver = trim(file_get_contents($src . '/VERSION'));
+    if (!preg_match('/^\d+\.\d+\.\d+$/', $ver)) {
+        throw new RuntimeException('更新包 VERSION 格式不对');
+    }
+    return ['tmpDir' => $tmpDir, 'src' => $src, 'version' => $ver];
+}
+
+function update_rmdir_recursive($dir)
+{
+    if (!is_dir($dir)) {
+        return;
+    }
+    $it = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($it as $item) {
+        $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+    }
+    @rmdir($dir);
+}
+
+/** 用本地 zip 包执行更新：备份 → 校验 → 替换（跳过 config.php / data/ / uploads/）→ 返回新版本。
+ *  在线更新（update_run）和手动上传（api/upload_update.php）共用这一路。 */
+function update_apply_zip($tmpZip)
+{
+    $root = realpath(__DIR__ . '/..');
+    $backupFile = null;
+    $validated = null;
+    try {
+        if (!class_exists('ZipArchive')) {
+            throw new RuntimeException('服务器未安装 Zip 扩展，无法解压更新包');
         }
+        if (!is_file($tmpZip) || filesize($tmpZip) < 1000) {
+            throw new RuntimeException('更新包无效或太小');
+        }
+        // 先备份，失败则直接停，不动任何文件
+        $backupFile = update_backup($root);
+        $validated = update_validate_zip($tmpZip);
+        $src = $validated['src'];
         // 替换文件：只跳过 config/config.php（用户配置）、data/、uploads/、screenshots/
         // 注意：config/ 下的其他文件（storage_oss.php 等）要正常更新
         $it = new RecursiveIteratorIterator(
@@ -195,12 +253,12 @@ function update_run()
                 copy($item->getPathname(), $dest);
             }
         }
-        // 新 VERSION
-        $newVersion = trim(file_get_contents($src . '/VERSION'));
         // 数据库迁移：打开 db() 即自动执行
         require_once __DIR__ . '/db.php';
         db();
-        return ['version' => $newVersion, 'backup' => basename($backupFile)];
+        // 更新后检查缓存失效，下次检查重新查 GitHub
+        @unlink(__DIR__ . '/../data/update_check_cache.json');
+        return ['version' => $validated['version'], 'backup' => basename($backupFile)];
     } catch (Throwable $e) {
         // 失败回滚：用备份恢复
         if ($backupFile && is_file($backupFile)) {
@@ -211,17 +269,39 @@ function update_run()
         }
         throw $e;
     } finally {
-        @unlink($tmpZip);
-        if (is_dir($tmpDir)) {
-            $it = new RecursiveIteratorIterator(
-                new RecursiveDirectoryIterator($tmpDir, FilesystemIterator::SKIP_DOTS),
-                RecursiveIteratorIterator::CHILD_FIRST
-            );
-            foreach ($it as $item) {
-                $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
-            }
-            @rmdir($tmpDir);
+        if ($validated && isset($validated['tmpDir'])) {
+            update_rmdir_recursive($validated['tmpDir']);
         }
+    }
+}
+
+/** 在线更新：下载 GitHub zip → update_apply_zip */
+function update_run()
+{
+    $tmpZip = tempnam(sys_get_temp_dir(), 'imghost_update_') . '.zip';
+    try {
+        $info = update_check();
+        $zipUrl = $info['zip_url'];
+        $fp = fopen($tmpZip, 'w');
+        $ch = curl_init($zipUrl);
+        curl_setopt_array($ch, [
+            CURLOPT_FILE => $fp,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 3,
+            CURLOPT_TIMEOUT => 120,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_USERAGENT => 'ImageHost-Updater/1.0',
+        ]);
+        $ok = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        fclose($fp);
+        if (!$ok || $code >= 400 || filesize($tmpZip) < 1000) {
+            throw new RuntimeException('更新包下载失败（HTTP ' . $code . '），请检查服务器能否访问 GitHub，或改用手动上传 zip 更新');
+        }
+        return update_apply_zip($tmpZip);
+    } finally {
+        @unlink($tmpZip);
     }
 }
 

@@ -10,12 +10,17 @@ require_once __DIR__ . '/lib/db.php';
 $installed = is_file(__DIR__ . '/data/.admin.json');
 $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VERSION')) : '?';
 $gallery = [];
+$albumFilter = isset($_GET['album']) ? (int)$_GET['album'] : -1;
+$albums = [];
 if (!empty($config['gallery_enabled'])) {
-    $gallery = db_latest_images(12);
+    require_once __DIR__ . '/lib/albums.php';
+    $albums = album_list();
+    $gallery = db_latest_images(12, $albumFilter);
 }
 ?>
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="<?php echo h($config['dark_default'] ?? 'light'); ?>">
+<?php $layout = !empty($config['theme_front']) ? $config['theme_front'] : ($config['theme_default'] ?? 'minimal'); ?>
+<html lang="zh-CN" data-theme="<?php echo h($config['dark_default'] ?? 'light'); ?>" data-layout="<?php echo h($layout); ?>">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -26,6 +31,7 @@ if (!empty($config['gallery_enabled'])) {
 <meta property="og:type" content="website">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/css/style.css?v=4">
+<link rel="stylesheet" href="assets/css/themes.css?v=1">
 </head>
 <body>
 <div class="wrap">
@@ -54,7 +60,7 @@ if (!empty($config['gallery_enabled'])) {
   <div class="card"><p class="tip">本站已关闭匿名上传，请先登录 <a href="admin.php">管理后台</a> 再上传。</p></div>
   <?php endif; ?>
 
-  <div class="card">
+  <div class="card upload-card">
     <h2>上传图片</h2>
     <div class="dropzone" id="dropzone">
       <div class="big">＋</div>
@@ -62,9 +68,16 @@ if (!empty($config['gallery_enabled'])) {
       <p>支持多图批量上传 · 支持 Ctrl+V 粘贴上传 · 一次最多 <?php echo (int)($config['max_batch'] ?? 10); ?> 张</p>
       <input type="file" id="fileInput" accept="image/jpeg,image/png,image/gif,image/webp" multiple hidden>
     </div>
+    <?php if (!empty($config['upload_rules'])): ?>
+    <p class="tip" style="margin-top:10px">上传规则：<?php echo h($config['upload_rules']); ?></p>
+    <?php endif; ?>
     <div class="preview-row" id="previewRow"></div>
     <div class="progress" id="progress"><i id="progressFill"></i></div>
-    <p style="margin-top:10px"><button class="btn small danger" id="cancelBtn" type="button" style="display:none">取消上传</button></p>
+    <p class="tip" id="progressText" style="margin-top:6px;display:none"></p>
+    <p style="margin-top:10px"><button class="btn small danger" id="cancelBtn" type="button" style="display:none">取消上传</button>
+    <button class="btn small ghost" id="folderBtn" type="button">选择文件夹上传</button></p>
+    <p class="tip" id="quotaInfo" style="margin-top:10px"></p>
+    <input type="file" id="folderInput" webkitdirectory multiple hidden>
     <div id="result" class="result"></div>
   </div>
 
@@ -87,14 +100,27 @@ if (!empty($config['gallery_enabled'])) {
   </div>
   <?php endif; ?>
 
-  <?php if (!empty($config['gallery_enabled']) && $gallery): ?>
+  <?php if (!empty($config['gallery_enabled'])): ?>
   <div class="card">
     <h2>最新图片</h2>
+    <?php if ($albums): ?>
+    <p style="margin-bottom:12px"><select class="input" style="max-width:200px" onchange="location.href='?album='+this.value">
+      <option value="-1"<?php echo $albumFilter === -1 ? ' selected' : ''; ?>>全部分组</option>
+      <option value="0"<?php echo $albumFilter === 0 ? ' selected' : ''; ?>>未分组</option>
+      <?php foreach ($albums as $al): ?>
+      <option value="<?php echo (int)$al['id']; ?>"<?php echo $albumFilter === (int)$al['id'] ? ' selected' : ''; ?>><?php echo h($al['name']); ?></option>
+      <?php endforeach; ?>
+    </select></p>
+    <?php endif; ?>
+    <?php if ($gallery): ?>
     <div class="gallery">
       <?php foreach ($gallery as $g): ?>
       <a href="view.php?id=<?php echo (int)$g['id']; ?>" target="_blank"><img src="<?php echo h($g['thumb_url'] ?: $g['url']); ?>" alt="<?php echo h($g['original_name']); ?>" loading="lazy"></a>
       <?php endforeach; ?>
     </div>
+    <?php else: ?>
+    <p class="tip">这个分组里还没有图片。</p>
+    <?php endif; ?>
   </div>
   <?php endif; ?>
 
@@ -114,6 +140,8 @@ if (!empty($config['gallery_enabled'])) {
 <div class="toast" id="toast"></div>
 <script>
 var IMG_MAX_BATCH = <?php echo (int)($config['max_batch'] ?? 10); ?>;
+var IMG_MAX_SIZE = <?php echo (int)($config['max_size'] ?? 5242880); ?>;
+var IMG_MAX_SIZE_TEXT = '<?php echo h(format_size($config['max_size'])); ?>';
 var IMG_MY_UPLOADS = <?php echo !empty($config['my_uploads_enabled']) ? 'true' : 'false'; ?>;
 var IMG_VIEWS_ENABLED = <?php echo !empty($config['views_enabled']) ? 'true' : 'false'; ?>;
 function toggleTheme() {

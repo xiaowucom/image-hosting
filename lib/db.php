@@ -53,13 +53,40 @@ function db()
     }
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_images_deleted ON images(deleted_at)");
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_images_hash ON images(hash)");
+    // v1.3 迁移：相册分组（albums 表 + images.album_id，0=未分组）、图片备注 note
+    $pdo->exec("CREATE TABLE IF NOT EXISTS albums (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )");
+    $add13 = [
+        'album_id' => "ALTER TABLE images ADD COLUMN album_id INTEGER NOT NULL DEFAULT 0",
+        'note' => "ALTER TABLE images ADD COLUMN note TEXT NOT NULL DEFAULT ''",
+        'pending' => "ALTER TABLE images ADD COLUMN pending INTEGER NOT NULL DEFAULT 0",
+        'medium_path' => "ALTER TABLE images ADD COLUMN medium_path TEXT NOT NULL DEFAULT ''",
+        'medium_url' => "ALTER TABLE images ADD COLUMN medium_url TEXT NOT NULL DEFAULT ''",
+    ];
+    foreach ($add13 as $col => $sql) {
+        if (!in_array($col, $cols, true)) {
+            $pdo->exec($sql);
+        }
+    }
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_images_album ON images(album_id)");
+    // v1.3 后台操作记录表
+    $pdo->exec("CREATE TABLE IF NOT EXISTS op_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        action TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+    )");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_op_log_created ON op_log(created_at DESC)");
     return $pdo;
 }
 
-/** 正常图片（不在回收站）的 WHERE 片段 */
+/** 正常图片（不在回收站、已通过审核）的 WHERE 片段 */
 function db_visible_where()
 {
-    return "deleted_at = ''";
+    return "deleted_at = '' AND pending = 0";
 }
 
 /** 后台统计：总数、总占用、今日上传、近 7 天、回收站数、总浏览量、近 7 天每天上传数 */
@@ -97,8 +124,8 @@ function db_insert_image(array $row)
 {
     $pdo = db();
     $stmt = $pdo->prepare("INSERT INTO images
-        (filename, original_name, size, mime, width, height, path, url, thumb_path, thumb_url, hash, ip_hash, created_at)
-        VALUES (:filename, :original_name, :size, :mime, :width, :height, :path, :url, :thumb_path, :thumb_url, :hash, :ip_hash, :created_at)");
+        (filename, original_name, size, mime, width, height, path, url, thumb_path, thumb_url, medium_path, medium_url, hash, ip_hash, pending, created_at)
+        VALUES (:filename, :original_name, :size, :mime, :width, :height, :path, :url, :thumb_path, :thumb_url, :medium_path, :medium_url, :hash, :ip_hash, :pending, :created_at)");
     $stmt->execute([
         ':filename'      => $row['filename'],
         ':original_name' => $row['original_name'],
@@ -110,8 +137,11 @@ function db_insert_image(array $row)
         ':url'           => $row['url'],
         ':thumb_path'    => $row['thumb_path'] ?? '',
         ':thumb_url'     => $row['thumb_url'] ?? '',
+        ':medium_path'   => $row['medium_path'] ?? '',
+        ':medium_url'    => $row['medium_url'] ?? '',
         ':hash'          => $row['hash'] ?? '',
         ':ip_hash'       => client_ip_hash(),
+        ':pending'       => !empty($row['pending']) ? 1 : 0,
         ':created_at'    => date('Y-m-d H:i:s'),
     ]);
     return (int)$pdo->lastInsertId();
@@ -131,8 +161,14 @@ function db_find_by_hash($hash)
 /** 浏览量 +1（仅站内计数：画廊、灯箱、后台预览调用） */
 function db_hit_view($id)
 {
-    $stmt = db()->prepare("UPDATE images SET views = views + 1 WHERE id = :id AND deleted_at = ''");
+    $stmt = db()->prepare("UPDATE images SET views = views + 1 WHERE id = :id AND deleted_at = '' AND pending = 0");
     $stmt->execute([':id' => (int)$id]);
+}
+
+/** 待审核图片数（后台角标用） */
+function db_pending_count()
+{
+    return (int)db()->query("SELECT COUNT(*) FROM images WHERE pending = 1 AND deleted_at = ''")->fetchColumn();
 }
 
 /** 移入回收站（软删除） */
@@ -174,31 +210,63 @@ function db_get_image($id)
 
 /** 分页 + 关键词搜索查图片列表，$sort：date_desc（默认）/ date_asc / size_desc / size_asc / views_desc
  *  $trashed：false=正常图片，true=只看回收站 */
-function db_list_images($page = 1, $per = 20, $keyword = '', $sort = 'date_desc', $trashed = false)
+function db_list_images($page = 1, $per = 20, $keyword = '', $sort = 'date_desc', $trashed = false, $albumId = -1, $pendingOnly = false, $dateRange = '', $sizeRange = '')
 {
     $page = max(1, (int)$page);
     $per  = min(100, max(1, (int)$per));
     $offset = ($page - 1) * $per;
     $orders = [
-        'date_desc' => 'id DESC',
-        'date_asc'  => 'id ASC',
-        'size_desc' => 'size DESC, id DESC',
-        'size_asc'  => 'size ASC, id DESC',
-        'views_desc' => 'views DESC, id DESC',
+        'date_desc' => 'images.id DESC',
+        'date_asc'  => 'images.id ASC',
+        'size_desc' => 'images.size DESC, images.id DESC',
+        'size_asc'  => 'images.size ASC, images.id DESC',
+        'views_desc' => 'images.views DESC, images.id DESC',
     ];
     $order = $orders[$sort] ?? $orders['date_desc'];
     $pdo = db();
-    $conds = [$trashed ? "deleted_at != ''" : "deleted_at = ''"];
+    $conds = [$trashed ? "images.deleted_at != ''" : "images.deleted_at = ''"];
     $params = [];
+    if (!$trashed) {
+        // 回收站里不过滤审核状态（被拒进回收站的待审核图也要能看到）
+        if ($pendingOnly) {
+            $conds[] = "images.pending = 1";
+        } else {
+            $conds[] = "images.pending = 0";
+        }
+    }
     if ($keyword !== '') {
-        $conds[] = "(original_name LIKE :kw OR filename LIKE :kw)";
+        $conds[] = "(images.original_name LIKE :kw OR images.filename LIKE :kw OR images.note LIKE :kw)";
         $params[':kw'] = '%' . $keyword . '%';
+    }
+    if ($albumId >= 0) {
+        $conds[] = "images.album_id = :album";
+        $params[':album'] = (int)$albumId;
+    }
+    // v1.3 后台按日期 / 大小筛选
+    if ($dateRange === 'today') {
+        $conds[] = "images.created_at >= :ds";
+        $params[':ds'] = date('Y-m-d 00:00:00');
+    } elseif ($dateRange === 'week') {
+        $conds[] = "images.created_at >= :ds";
+        $params[':ds'] = date('Y-m-d 00:00:00', strtotime('-6 days'));
+    } elseif ($dateRange === 'month') {
+        $conds[] = "images.created_at >= :ds";
+        $params[':ds'] = date('Y-m-d 00:00:00', strtotime('-29 days'));
+    }
+    if ($sizeRange === 'small') {
+        $conds[] = "images.size < 102400";
+    } elseif ($sizeRange === 'medium') {
+        $conds[] = "images.size >= 102400 AND images.size < 1048576";
+    } elseif ($sizeRange === 'large') {
+        $conds[] = "images.size >= 1048576 AND images.size < 5242880";
+    } elseif ($sizeRange === 'huge') {
+        $conds[] = "images.size >= 5242880";
     }
     $where = 'WHERE ' . implode(' AND ', $conds);
     $stmt = $pdo->prepare("SELECT COUNT(*) FROM images $where");
     $stmt->execute($params);
     $total = (int)$stmt->fetchColumn();
-    $stmt = $pdo->prepare("SELECT * FROM images $where ORDER BY $order LIMIT :limit OFFSET :offset");
+    $stmt = $pdo->prepare("SELECT images.*, albums.name AS album_name FROM images LEFT JOIN albums ON albums.id = images.album_id $where ORDER BY $order LIMIT :limit OFFSET :offset");
     foreach ($params as $k => $v) {
         $stmt->bindValue($k, $v);
     }
@@ -208,10 +276,15 @@ function db_list_images($page = 1, $per = 20, $keyword = '', $sort = 'date_desc'
     return ['total' => $total, 'page' => $page, 'per' => $per, 'items' => $stmt->fetchAll()];
 }
 
-/** 前台画廊：最新 N 张正常图片 */
-function db_latest_images($limit = 24)
+/** 前台画廊：最新 N 张正常图片（可按分组筛，albumId=-1 为全部） */
+function db_latest_images($limit = 24, $albumId = -1)
 {
-    $stmt = db()->prepare("SELECT * FROM images WHERE deleted_at = '' ORDER BY id DESC LIMIT :l");
+    if ($albumId >= 0) {
+        $stmt = db()->prepare("SELECT * FROM images WHERE deleted_at = '' AND pending = 0 AND album_id = :a ORDER BY id DESC LIMIT :l");
+        $stmt->bindValue(':a', (int)$albumId, PDO::PARAM_INT);
+    } else {
+        $stmt = db()->prepare("SELECT * FROM images WHERE deleted_at = '' AND pending = 0 ORDER BY id DESC LIMIT :l");
+    }
     $stmt->bindValue(':l', max(1, (int)$limit), PDO::PARAM_INT);
     $stmt->execute();
     return $stmt->fetchAll();

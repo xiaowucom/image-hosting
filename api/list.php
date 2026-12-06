@@ -16,7 +16,12 @@ $per = (int)($_GET['per'] ?? 20);
 $keyword = trim($_GET['keyword'] ?? '');
 $sort = trim($_GET['sort'] ?? 'date_desc');
 $trash = !empty($_GET['trash']);
-$data = db_list_images($page, $per, $keyword, $sort, $trash);
+$album = isset($_GET['album']) ? (int)$_GET['album'] : -1;
+$pendingOnly = !empty($_GET['pending']);
+$dateRange = in_array($_GET['date_range'] ?? '', ['today', 'week', 'month'], true) ? $_GET['date_range'] : '';
+$sizeRange = in_array($_GET['size_range'] ?? '', ['small', 'medium', 'large', 'huge'], true) ? $_GET['size_range'] : '';
+$data = db_list_images($page, $per, $keyword, $sort, $trash, $album, $pendingOnly, $dateRange, $sizeRange);
+$data['pending_count'] = db_pending_count();
 $data['pages'] = $data['per'] > 0 ? (int)ceil($data['total'] / $data['per']) : 0;
 foreach ($data['items'] as &$item) {
     $item['size_text'] = format_size($item['size']);

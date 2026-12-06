@@ -9,6 +9,7 @@ require_once __DIR__ . '/../lib/auth.php';
 $config = require __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../lib/helpers.php';
 require_once __DIR__ . '/../lib/settings.php';
+require_once __DIR__ . '/../lib/hotlink.php';
 
 if (!admin_logged_in()) {
     json_fail('请先登录管理员', 1, 401);
@@ -19,6 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $s['cos_secret_key'] = '';
     $s['oss_secret_set'] = settings_get('oss_access_key_secret') !== '';
     $s['cos_secret_set'] = settings_get('cos_secret_key') !== '';
+    $s['hotlink_nginx'] = hotlink_nginx_snippet($config);
     json_ok($s);
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -28,9 +30,11 @@ if (!csrf_check($_POST['csrf'] ?? '')) {
     json_fail('安全校验失败，请刷新页面重试', 1, 403);
 }
 $action = $_POST['action'] ?? 'save';
+require_once __DIR__ . '/../lib/ops.php';
 if ($action === 'change_password') {
     try {
         admin_change_password($_POST['old_password'] ?? '', $_POST['new_password'] ?? '');
+        op_log('修改管理员密码', '');
         json_ok([], '密码已修改，下次请用新密码登录');
     } catch (Throwable $e) {
         json_fail($e->getMessage());
@@ -40,9 +44,10 @@ $input = [];
 foreach (array_keys(settings_defaults()) as $k) {
     if (array_key_exists($k, $_POST)) {
         $input[$k] = $_POST[$k];
-    } elseif (in_array($k, ['convert_webp', 'gallery_enabled', 'views_enabled', 'my_uploads_enabled', 'allow_remote_fetch', 'allow_anonymous_upload'], true)) {
+    } elseif (in_array($k, ['convert_webp', 'gallery_enabled', 'views_enabled', 'my_uploads_enabled', 'allow_remote_fetch', 'allow_anonymous_upload', 'hotlink_enabled', 'review_enabled'], true)) {
         $input[$k] = false; // 复选框没勾 = 关
     }
 }
 settings_save($input);
+op_log('保存设置', '');
 json_ok([], '设置已保存');

@@ -41,13 +41,15 @@ $loggedIn = admin_logged_in();
 $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VERSION')) : '?';
 ?>
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="<?php echo h($config['dark_default'] ?? 'light'); ?>">
+<?php $layoutAdmin = !empty($config['theme_admin']) ? $config['theme_admin'] : ($config['theme_default'] ?? 'minimal'); ?>
+<html lang="zh-CN" data-theme="<?php echo h($config['dark_default'] ?? 'light'); ?>" data-layout="<?php echo h($layoutAdmin); ?>">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>管理后台 - <?php echo h($config['site_name']); ?></title>
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/css/style.css?v=4">
+<link rel="stylesheet" href="assets/css/themes.css?v=1">
 </head>
 <body>
 <div class="wrap">
@@ -106,7 +108,24 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
     <div class="card">
       <h2>图片管理</h2>
       <div class="row">
-        <input class="input" id="keyword" type="search" placeholder="按原文件名搜索…">
+        <input class="input" id="keyword" type="search" placeholder="按原文件名 / 备注搜索…">
+        <select class="input" id="albumFilter" style="max-width:150px;flex:none">
+          <option value="-1">全部分组</option>
+          <option value="0">未分组</option>
+        </select>
+        <select class="input" id="dateFilter" style="max-width:130px;flex:none">
+          <option value="">全部日期</option>
+          <option value="today">今天</option>
+          <option value="week">近 7 天</option>
+          <option value="month">近 30 天</option>
+        </select>
+        <select class="input" id="sizeFilter" style="max-width:130px;flex:none">
+          <option value="">全部大小</option>
+          <option value="small">&lt; 100KB</option>
+          <option value="medium">100KB - 1MB</option>
+          <option value="large">1 - 5MB</option>
+          <option value="huge">&gt; 5MB</option>
+        </select>
         <select class="input" id="sort" style="max-width:170px;flex:none">
           <option value="date_desc">最新在前</option>
           <option value="date_asc">最早在前</option>
@@ -126,10 +145,30 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
         <span id="selCount">已选 0 张</span>
         <button class="btn small" id="batchCopyBtn" type="button">批量复制直链</button>
         <button class="btn small" id="batchCopyMdBtn" type="button">批量复制 Markdown</button>
+        <select class="input" id="batchAlbumSel" style="max-width:150px;flex:none;padding:4px 8px">
+          <option value="">移入分组…</option>
+          <option value="0">未分组</option>
+        </select>
+        <button class="btn small" id="batchMoveBtn" type="button">移动</button>
+        <button class="btn small" id="batchRenameBtn" type="button">批量改名</button>
         <button class="btn small danger" id="batchDelBtn" type="button">批量移入回收站</button>
       </div>
       <div id="list" style="margin-top:14px"></div>
       <div class="pager" id="pager"></div>
+    </div>
+    <div class="card" id="reviewCard">
+      <h2>待审核 <span class="tip" id="reviewCount"></span></h2>
+      <p class="tip">开了“访客上传先审核”后，访客传的图先到这里，管理员通过后才公开。</p>
+      <div id="reviewList" style="margin-top:10px"><p class="tip">加载中…</p></div>
+      <p style="margin-top:10px"><button class="btn small" id="approveAllBtn" type="button">全部通过</button></p>
+    </div>
+    <div class="card">
+      <h2>相册分组</h2>
+      <div id="albumList"><p class="tip">加载中…</p></div>
+      <div class="row" style="margin-top:12px">
+        <input class="input" id="newAlbumName" placeholder="新分组名，最多 30 字" maxlength="30">
+        <button class="btn small" id="createAlbumBtn" type="button">新建分组</button>
+      </div>
     </div>
   </div>
 
@@ -174,11 +213,17 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
         <label><input type="checkbox" id="set_allow_anonymous_upload"> 允许匿名上传（关了之后只有管理员能传）</label>
         <label><input type="checkbox" id="set_allow_remote_fetch"> 允许远程图片拉取</label>
       </div>
+      <div class="form-grid" style="margin-top:10px">
+        <label>上传页规则提示（留空不显示）
+          <textarea class="input" id="set_upload_rules" rows="2"></textarea>
+        </label>
+      </div>
     </div>
     <div class="card">
       <h2>图片处理</h2>
       <div class="form-grid">
         <label>缩略图最长边（px）<input class="input" type="number" id="set_thumb_width" min="120" max="800"></label>
+        <label>中图最长边（px，200-2000）<input class="input" type="number" id="set_medium_width" min="200" max="2000"></label>
         <label>缩略图质量（0-100）<input class="input" type="number" id="set_thumb_quality" min="10" max="100"></label>
         <label>原图压缩质量（0-100）<input class="input" type="number" id="set_compress_quality" min="10" max="100"></label>
       </div>
@@ -210,7 +255,34 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
         <label>COS 自定义域名（可选）<input class="input" id="set_cos_custom_domain"></label>
       </div>
       <p style="margin-top:12px"><button class="btn small ghost" id="testStorageBtn" type="button">测试存储连接</button> <span class="tip" id="storageTestResult"></span></p>
-      <p class="tip" style="margin-top:8px">切换存储只对新上传生效，老图还在原地；想把老图也搬过去请等 v1.3 的存储迁移。</p>
+      <h2 style="margin-top:18px">存储迁移</h2>
+      <p class="tip">把老图搬到另一个存储（含缩略图和回收站里的图）。</p>
+      <p class="hint">先点“保存全部设置”再迁移，迁移用的是已保存的存储配置。</p>
+      <div class="form-grid" style="margin-top:10px">
+        <label>从
+          <select class="input" id="migFrom">
+            <option value="local">本地存储</option>
+            <option value="oss">阿里云 OSS</option>
+            <option value="cos">腾讯云 COS</option>
+          </select>
+        </label>
+        <label>搬到
+          <select class="input" id="migTo">
+            <option value="local">本地存储</option>
+            <option value="oss">阿里云 OSS</option>
+            <option value="cos">腾讯云 COS</option>
+          </select>
+        </label>
+      </div>
+      <div class="check-row"><label><input type="checkbox" id="migDelete" checked> 搬完删除原文件</label></div>
+      <div class="check-row"><label><input type="checkbox" id="migSwitch" checked> 搬完自动切换存储方式</label></div>
+      <p style="margin-top:10px"><button class="btn small" id="migStartBtn" type="button">开始迁移</button>
+      <button class="btn small ghost" id="migCancelBtn" type="button" style="display:none">取消迁移</button></p>
+      <div id="migProgress" style="margin-top:10px;display:none">
+        <div class="progress"><div class="progress-bar" id="migBar" style="width:0%"></div></div>
+        <p class="tip" id="migStatus" style="margin-top:6px"></p>
+        <div id="migFails" class="tip" style="margin-top:6px"></div>
+      </div>
     </div>
     <div class="card">
       <h2>功能开关</h2>
@@ -229,6 +301,39 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
       </div>
     </div>
     <div class="card">
+      <h2>布局主题</h2>
+      <p class="tip">默认主题改了，前台和后台一起变；下面两项可以各自单独改（留空=跟随默认）。</p>
+      <div class="form-grid" style="margin-top:10px">
+        <label>默认主题
+          <select class="input" id="set_theme_default">
+            <option value="minimal">谷歌风（简约版，默认）</option>
+            <option value="apple">苹果风</option>
+            <option value="sakura">樱花风</option>
+            <option value="midnight">暗夜风</option>
+          </select>
+        </label>
+        <label>前台主题
+          <select class="input" id="set_theme_front">
+            <option value="">跟随默认</option>
+            <option value="minimal">谷歌风</option>
+            <option value="apple">苹果风</option>
+            <option value="sakura">樱花风</option>
+            <option value="midnight">暗夜风</option>
+          </select>
+        </label>
+        <label>后台主题
+          <select class="input" id="set_theme_admin">
+            <option value="">跟随默认</option>
+            <option value="minimal">谷歌风</option>
+            <option value="apple">苹果风</option>
+            <option value="sakura">樱花风</option>
+            <option value="midnight">暗夜风</option>
+          </select>
+        </label>
+      </div>
+      <p class="hint">主题只在后台设置，前台没有切换入口；深色模式是独立开关，不受布局主题影响。</p>
+    </div>
+    <div class="card">
       <h2>安全设置</h2>
       <div class="form-grid">
         <label>登录连续错几次锁定<input class="input" type="number" id="set_login_max_attempts" min="3" max="20"></label>
@@ -242,8 +347,30 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
       <p style="margin-top:10px"><button class="btn small" id="changePwdBtn" type="button">修改密码</button></p>
     </div>
     <div class="card">
+      <h2>防盗链与上传审核</h2>
+      <div class="check-row">
+        <label><input type="checkbox" id="set_hotlink_enabled"> 开启防盗链（外站引用本站图片时拦掉）</label>
+        <label><input type="checkbox" id="set_review_enabled"> 访客上传先审核（管理员通过后才公开）</label>
+      </div>
+      <div class="form-grid" style="margin-top:10px">
+        <label>防盗链白名单域名（逗号分隔，空 Referer 直接访问不受限）
+          <input class="input" id="set_hotlink_domains" placeholder="例如：blog.example.com">
+        </label>
+        <label>禁止上传的 IP（每行一个，支持 1.2.3.0/24 这样的网段）
+          <textarea class="input" id="set_ip_blacklist" rows="2" placeholder="每行一个 IP 或网段"></textarea>
+        </label>
+      </div>
+      <details class="tip" style="margin-top:12px">
+        <summary><b>直接图片地址的防盗链配置（点开，nginx 用）</b></summary>
+        <span>上面的开关只能拦住 view.php 链接；别人直接贴图片地址（/uploads/...）时，要靠服务器配置。下面是按本站生成的配置，加到 nginx 里并重载后生效：</span>
+        <pre id="hotlinkNginx" style="white-space:pre-wrap;margin-top:8px"></pre>
+        <button class="btn small ghost" type="button" id="copyNginxBtn">复制配置</button>
+      </details>
+    </div>
+    <div class="card">
       <h2>API Token（PicGo / Typora）</h2>
-      <p class="tip">给 PicGo、Typora 等外部工具用的上传凭证。生成后只显示一次明文，请立即复制保存；重新生成会让旧 Token 立即失效。网页前台上传不受 Token 影响；外部工具带 <b>api=1</b> 调用时，已生成 Token 就必须带上它。</p>
+      <p class="tip">给 PicGo、Typora 等外部工具用的上传凭证，生成后只显示一次明文。</p>
+      <p class="hint">重新生成会让旧 Token 立即失效；网页前台上传不受 Token 影响。</p>
       <p class="tip" id="tokenInfo" style="margin-top:8px">正在读取…</p>
       <p id="tokenPlain" style="display:none;margin-top:10px"><input class="input" id="tokenValue" readonly onclick="this.select()"></p>
       <p style="margin-top:12px">
@@ -266,11 +393,19 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
   <div class="tabpage" id="tab-system" style="display:none">
     <div class="card">
       <h2>一键更新</h2>
-      <p class="tip">对接 GitHub 仓库 <b>xiaowucom/image-hosting</b>，公开仓库无需登录。更新前自动备份整站，只替换程序文件，<b>config.php、图片、数据库一个都不动</b>，失败自动回滚。</p>
+      <p class="tip">对接 GitHub 仓库 <b>xiaowucom/image-hosting</b>，更新前自动备份，失败自动回滚。</p>
+      <details class="tip" style="margin-top:6px">
+        <summary>更新时哪些东西不会动？（点开）</summary>
+        只替换程序文件，config.php、图片、数据库一个都不动；公开仓库无需登录。
+      </details>
       <p class="tip" style="margin-top:8px">当前版本：<b>v<?php echo h($version); ?></b> · <span id="updateInfo">正在检查…</span></p>
       <p style="margin-top:12px"><button class="btn small" id="checkUpdateBtn" type="button">检查更新</button>
       <button class="btn small" id="doUpdateBtn" type="button">立即更新到最新版</button></p>
       <div id="updateNotes" class="tip" style="margin-top:10px"></div>
+      <h2 style="margin-top:18px">手动上传 zip 更新</h2>
+      <p class="tip">服务器连不上 GitHub 时用：把仓库下载的 zip 传上来更新，同样先备份、失败回滚。</p>
+      <div class="row" style="margin-top:10px"><input class="input" type="file" id="manualUpdateFile" accept=".zip"><button class="btn small" id="manualUpdateBtn" type="button">上传并更新</button></div>
+      <p class="tip" style="margin-top:8px" id="manualUpdateResult"></p>
     </div>
     <div class="card">
       <h2>备份 / 恢复</h2>
@@ -297,6 +432,11 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
       <h2>登录日志（最近 30 条）</h2>
       <div id="loginLog"><p class="tip">加载中…</p></div>
     </div>
+    <div class="card">
+      <h2>后台操作记录（最近 50 条）</h2>
+      <div id="opsList"><p class="tip">加载中…</p></div>
+      <p style="margin-top:10px"><button class="btn small ghost" id="clearOpsBtn" type="button">清空记录</button></p>
+    </div>
   </div>
 
   <!-- 图片详情弹窗 -->
@@ -309,10 +449,11 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
   <div class="toast" id="toast"></div>
 <script>
 var csrf = '<?php echo h(csrf_token()); ?>';
-var page = 1, keyword = '', sort = 'date_desc', per = 20;
+var page = 1, keyword = '', sort = 'date_desc', per = 20, albumFilter = -1, dateFilter = '', sizeFilter = '';
 var trashPage = 1;
 var itemsById = {};
 var settingsCache = null;
+var albumsCache = [];
 function toast(msg, ok) {
   var t = document.getElementById('toast');
   t.textContent = msg; t.className = 'toast show ' + (ok === false ? 'err' : '');
@@ -383,7 +524,7 @@ function renderList(items, trashMode) {
     html += '<div class="admin-item">' +
       '<input type="checkbox" class="sel" value="' + it.id + '" onchange="' + (trashMode ? 'updateTrashBar()' : 'updateBatchBar()') + '">' +
       '<a href="view.php?id=' + it.id + '" target="_blank"><img src="' + esc(thumb) + '" alt="" loading="lazy"></a>' +
-      '<div class="admin-info"><div class="admin-name"><a href="javascript:void(0)" onclick="showDetail(' + it.id + ')">' + esc(it.original_name) + '</a></div>' +
+      '<div class="admin-info"><div class="admin-name"><a href="javascript:void(0)" onclick="showDetail(' + it.id + ')">' + esc(it.original_name) + '</a>' + (it.album_name ? ' <span class="tip">[' + esc(it.album_name) + ']</span>' : '') + (it.note ? ' <span class="tip">备注：' + esc(it.note) + '</span>' : '') + '</div>' +
       '<div class="admin-url">' + esc(it.url) + '</div>' +
       '<div class="admin-meta">' + esc(it.size_text) + ' · ' + esc(it.created_at) + (it.width ? ' · ' + it.width + '×' + it.height : '') + ' · 浏览 ' + (it.views || 0) + ' 次' + (it.deleted_at ? ' · 删于 ' + esc(it.deleted_at) : '') + '</div></div>' +
       '<div class="admin-actions">' +
@@ -395,7 +536,7 @@ function renderList(items, trashMode) {
   return html + '</div>';
 }
 function load() {
-  fetch('api/list.php?page=' + page + '&per=' + per + '&keyword=' + encodeURIComponent(keyword) + '&sort=' + encodeURIComponent(sort))
+  fetch('api/list.php?page=' + page + '&per=' + per + '&keyword=' + encodeURIComponent(keyword) + '&sort=' + encodeURIComponent(sort) + '&album=' + albumFilter + '&date_range=' + dateFilter + '&size_range=' + sizeFilter)
     .then(function (r) { return r.json(); })
     .then(function (res) {
       if (res.code !== 0) { document.getElementById('list').innerHTML = '<p class="tip">' + esc(res.msg) + '</p>'; return; }
@@ -462,6 +603,13 @@ function restoreImg(id) {
   var fd = new FormData(); fd.append('id', id); fd.append('csrf', csrf); fd.append('action', 'restore');
   postAction('api/delete.php', fd, function () { loadTrash(); loadStats(); load(); });
 }
+function albumOptions(selected) {
+  var html = '<option value="0">未分组</option>';
+  albumsCache.forEach(function (a) {
+    html += '<option value="' + a.id + '"' + (String(a.id) === String(selected) ? ' selected' : '') + '>' + esc(a.name) + '</option>';
+  });
+  return html;
+}
 function showDetail(id) {
   var it = itemsById[id]; if (!it) return;
   document.getElementById('detailTitle').textContent = it.original_name;
@@ -470,11 +618,24 @@ function showDetail(id) {
     '<div class="tip" style="margin-top:10px">直链：<br><code>' + esc(it.url) + '</code><br>' +
     '大小：' + esc(it.size_text) + ' · 尺寸：' + (it.width || '-') + '×' + (it.height || '-') + '<br>' +
     '上传时间：' + esc(it.created_at) + ' · 浏览：' + (it.views || 0) + ' 次<br>' +
-    '存储路径：' + esc(it.path || '') + '<br>' +
+    '存储路径：' + esc(it.path || '') + (it.album_name ? '<br>分组：' + esc(it.album_name) : '') + '<br>' +
     'Markdown：<br><code>![](' + esc(it.url) + ')</code></div>' +
-    '<p style="margin-top:12px"><button class="btn small" onclick="copyText(\'' + it.url + '\',this)">复制直链</button> ' +
+    '<div class="form-grid" style="margin-top:12px">' +
+    '<label>名称<input class="input" id="editName" value="' + esc(it.original_name) + '"></label>' +
+    '<label>备注<input class="input" id="editNote" placeholder="这张图是干嘛用的…" value="' + esc(it.note || '') + '"></label>' +
+    '<label>分组<select class="input" id="editAlbum">' + albumOptions(it.album_id || 0) + '</select></label>' +
+    '</div>' +
+    '<p style="margin-top:12px"><button class="btn small" onclick="saveDetail(' + it.id + ')">保存修改</button> ' +
+    '<button class="btn small" onclick="copyText(\'' + it.url + '\',this)">复制直链</button> ' +
     '<button class="btn small" onclick="window.open(\'view.php?id=' + it.id + '\',\'_blank\')">打开原图</button></p>';
   document.getElementById('detailModal').style.display = 'flex';
+}
+function saveDetail(id) {
+  var fd = new FormData(); fd.append('csrf', csrf); fd.append('id', id);
+  fd.append('original_name', document.getElementById('editName').value);
+  fd.append('note', document.getElementById('editNote').value);
+  fd.append('album_id', document.getElementById('editAlbum').value);
+  postAction('api/image_edit.php', fd, function (res) { if (res.code === 0) { closeModal(); load(); } });
 }
 function closeModal() { document.getElementById('detailModal').style.display = 'none'; }
 document.getElementById('detailModal').addEventListener('click', function (e) { if (e.target === this) closeModal(); });
@@ -557,8 +718,12 @@ function loadSettings() {
     document.getElementById('set_oss_access_key_secret').placeholder = s.oss_secret_set ? '已填写，留空不改' : '未填写';
     document.getElementById('set_cos_secret_key').placeholder = s.cos_secret_set ? '已填写，留空不改' : '未填写';
     toggleStorageFields();
+    document.getElementById('migFrom').value = s.storage;
+    document.getElementById('migTo').value = s.storage === 'local' ? 'oss' : 'local';
+    document.getElementById('hotlinkNginx').textContent = s.hotlink_nginx || '';
   });
 }
+document.getElementById('copyNginxBtn').addEventListener('click', function () { copyText(document.getElementById('hotlinkNginx').textContent, this); });
 function toggleStorageFields() {
   var v = document.getElementById('set_storage').value;
   document.getElementById('ossFields').style.display = v === 'oss' ? 'grid' : 'none';
@@ -568,9 +733,9 @@ document.getElementById('set_storage').addEventListener('change', toggleStorageF
 document.getElementById('saveSettingsBtn').addEventListener('click', function () {
   var fd = new FormData();
   fd.append('csrf', csrf);
-  document.querySelectorAll('#tab-settings input, #tab-settings select').forEach(function (el) {
+  document.querySelectorAll('#tab-settings input, #tab-settings select, #tab-settings textarea').forEach(function (el) {
     var k = el.id.replace(/^set_/, '');
-    if (!k || el.id === 'oldPassword' || el.id === 'newPassword' || el.id === 'tokenValue') return;
+    if (!k || el.id === 'oldPassword' || el.id === 'newPassword' || el.id === 'tokenValue' || el.id.indexOf('mig') === 0) return;
     if (el.type === 'checkbox') fd.append(k, el.checked ? '1' : '0');
     else fd.append(k, el.value);
   });
@@ -595,20 +760,79 @@ document.getElementById('testStorageBtn').addEventListener('click', function () 
     toast(res.msg, res.code === 0);
   });
 });
+/* ---- 存储迁移 ---- */
+var migTimer = null;
+function migRender(d) {
+  document.getElementById('migProgress').style.display = 'block';
+  var pct = d.total > 0 ? Math.round(d.done / d.total * 100) : 0;
+  document.getElementById('migBar').style.width = pct + '%';
+  var txt = '已搬 ' + d.done + ' / ' + d.total + '（成功 ' + d.ok + '，失败 ' + d.fail + '）';
+  if (d.status === 'done') txt += '——迁移完成' + (d.fail > 0 ? '，有失败项见下方' : '');
+  if (d.status === 'cancelled') txt += '——已取消';
+  document.getElementById('migStatus').textContent = txt;
+  document.getElementById('migFails').innerHTML = (d.failures || []).map(function (f) {
+    return '<div>#' + f.id + ' ' + f.name + '：' + f.error + '</div>';
+  }).join('');
+  var running = d.status === 'running';
+  document.getElementById('migStartBtn').disabled = running;
+  document.getElementById('migCancelBtn').style.display = running ? 'inline-block' : 'none';
+  return running;
+}
+function migPoll() {
+  var fd = new FormData(); fd.append('csrf', csrf); fd.append('action', 'step');
+  fetch('api/migrate.php', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function (res) {
+    if (res.code !== 0) { toast(res.msg, false); migTimer = null; return; }
+    if (migRender(res.data)) migTimer = setTimeout(migPoll, 800);
+    else { migTimer = null; if (res.data.status === 'done') toast('迁移完成', res.data.fail === 0); }
+  }).catch(function () { migTimer = null; toast('网络错误', false); });
+}
+document.getElementById('migStartBtn').addEventListener('click', function () {
+  var from = document.getElementById('migFrom').value, to = document.getElementById('migTo').value;
+  if (from === to) { toast('源存储和目标存储一样', false); return; }
+  if (!confirm('开始把图片从 ' + from + ' 搬到 ' + to + ' 吗？搬的过程中不要关闭页面，失败的单张会记下来继续搬。')) return;
+  var fd = new FormData(); fd.append('csrf', csrf); fd.append('action', 'start');
+  fd.append('from', from); fd.append('to', to);
+  fd.append('delete_source', document.getElementById('migDelete').checked ? '1' : '0');
+  fd.append('auto_switch', document.getElementById('migSwitch').checked ? '1' : '0');
+  fetch('api/migrate.php', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function (res) {
+    toast(res.msg, res.code === 0);
+    if (res.code !== 0) return;
+    migRender(res.data);
+    migTimer = setTimeout(migPoll, 800);
+  });
+});
+document.getElementById('migCancelBtn').addEventListener('click', function () {
+  var fd = new FormData(); fd.append('csrf', csrf); fd.append('action', 'cancel');
+  fetch('api/migrate.php', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function (res) {
+    if (migTimer) { clearTimeout(migTimer); migTimer = null; }
+    if (res.data) migRender(res.data);
+    toast(res.msg, res.code === 0);
+  });
+});
 /* ---- 系统 ---- */
-function checkUpdate(showToast) {
-  fetch('api/update.php?action=check').then(function (r) { return r.json(); }).then(function (res) {
+function checkUpdate(showToast, force) {
+  var ctl = new AbortController();
+  var timer = setTimeout(function () { ctl.abort(); }, 12000);
+  fetch('api/update.php?action=check' + (force ? '&force=1' : ''), { signal: ctl.signal }).then(function (r) { return r.json(); }).then(function (res) {
+    clearTimeout(timer);
     if (res.code !== 0) { document.getElementById('updateInfo').textContent = '检查失败：' + res.msg; document.getElementById('updateHint').textContent = '检查更新失败'; return; }
     var d = res.data;
     var txt = d.has_update ? '有新版本 v' + d.version + '，可以更新' : '已是最新版 v' + d.version;
     if (d.source === 'fallback') txt = '无法查到 GitHub 版本（网络/限流），当前 v' + d.version + '，仍可直接用 main 分支更新';
+    if (d.cached) txt += '（1 小时内的缓存结果，点“检查更新”强制刷新）';
     document.getElementById('updateInfo').textContent = txt;
     document.getElementById('updateHint').textContent = txt;
     document.getElementById('updateNotes').textContent = d.notes ? ('更新说明：' + d.notes) : '';
     if (showToast) toast(txt, true);
+  }).catch(function (e) {
+    clearTimeout(timer);
+    var msg = e && e.name === 'AbortError' ? '检查超时：GitHub 在国内访问不稳定，请稍后再试，或直接用手动上传 zip 更新' : '检查失败：网络错误';
+    document.getElementById('updateInfo').textContent = msg;
+    document.getElementById('updateHint').textContent = msg;
+    if (showToast) toast(msg, false);
   });
 }
-document.getElementById('checkUpdateBtn').addEventListener('click', function () { checkUpdate(true); });
+document.getElementById('checkUpdateBtn').addEventListener('click', function () { checkUpdate(true, true); });
 document.getElementById('doUpdateBtn').addEventListener('click', function () {
   if (!confirm('开始更新吗？更新前会自动备份整站，失败会自动回滚。更新过程中请不要关闭页面。')) return;
   var btn = this; btn.disabled = true; btn.textContent = '更新中…';
@@ -618,6 +842,21 @@ document.getElementById('doUpdateBtn').addEventListener('click', function () {
     toast(res.msg, res.code === 0);
     if (res.code === 0) setTimeout(function () { location.reload(); }, 1500);
   }).catch(function () { btn.disabled = false; btn.textContent = '立即更新到最新版'; toast('网络错误', false); });
+});
+document.getElementById('manualUpdateBtn').addEventListener('click', function () {
+  var file = document.getElementById('manualUpdateFile').files[0];
+  var out = document.getElementById('manualUpdateResult');
+  if (!file) { out.textContent = '请先选择 zip 更新包'; return; }
+  if (!/\.zip$/i.test(file.name)) { out.textContent = '只接受 .zip 更新包'; return; }
+  if (file.size > 10 * 1024 * 1024) { out.textContent = '更新包超过 10MB'; return; }
+  if (!confirm('用这个 zip 包更新吗？更新前会自动备份整站，失败会自动回滚。更新过程中请不要关闭页面。')) return;
+  var btn = this; btn.disabled = true; btn.textContent = '更新中…'; out.textContent = '正在上传并更新…';
+  var fd = new FormData(); fd.append('csrf', csrf); fd.append('zip', file);
+  fetch('api/upload_update.php', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function (res) {
+    btn.disabled = false; btn.textContent = '上传并更新';
+    out.textContent = res.msg; toast(res.msg, res.code === 0);
+    if (res.code === 0) setTimeout(function () { location.reload(); }, 1500);
+  }).catch(function () { btn.disabled = false; btn.textContent = '上传并更新'; out.textContent = '网络错误'; toast('网络错误', false); });
 });
 function loadHealth() {
   fetch('api/health.php').then(function (r) { return r.json(); }).then(function (res) {
@@ -664,9 +903,117 @@ function maintAction(action, msg) {
 document.getElementById('repairThumbsBtn').addEventListener('click', function () { maintAction('repair_thumbs'); });
 document.getElementById('cleanOrphansBtn').addEventListener('click', function () { if (confirm('删除所有孤儿文件吗？')) maintAction('clean_orphans'); });
 document.getElementById('deleteInstallBtn').addEventListener('click', function () { if (confirm('确定删除 install.php 吗？删了之后不能再用它重设密码。')) maintAction('delete_install'); });
+/* ---- 相册分组 ---- */
+function loadAlbums() {
+  fetch('api/albums.php').then(function (r) { return r.json(); }).then(function (res) {
+    if (res.code !== 0) return;
+    albumsCache = res.data.albums || [];
+    var sel = document.getElementById('albumFilter');
+    var cur = sel.value;
+    sel.innerHTML = '<option value="-1">全部分组</option><option value="0">未分组</option>' +
+      albumsCache.map(function (a) { return '<option value="' + a.id + '">' + esc(a.name) + '（' + a.count + '）</option>'; }).join('');
+    sel.value = cur;
+    var bsel = document.getElementById('batchAlbumSel');
+    bsel.innerHTML = '<option value="">移入分组…</option><option value="0">未分组</option>' +
+      albumsCache.map(function (a) { return '<option value="' + a.id + '">' + esc(a.name) + '</option>'; }).join('');
+    document.getElementById('albumList').innerHTML = albumsCache.length
+      ? albumsCache.map(function (a) {
+        return '<div class="row" style="margin-top:8px"><span style="flex:1">' + esc(a.name) + ' <span class="tip">（' + a.count + ' 张）</span></span>' +
+          '<button class="btn small ghost" type="button" onclick="renameAlbum(' + a.id + ',\'' + esc(a.name).replace(/'/g, "\\'") + '\')">改名</button> ' +
+          '<button class="btn small danger" type="button" onclick="deleteAlbum(' + a.id + ')">删除</button></div>';
+      }).join('')
+      : '<p class="tip">还没有分组，新建一个吧。</p>';
+  });
+}
+function albumPost(fd, cb) {
+  fetch('api/albums.php', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function (res) {
+    toast(res.msg, res.code === 0); if (res.code === 0) { loadAlbums(); load(); } if (cb) cb(res);
+  });
+}
+document.getElementById('createAlbumBtn').addEventListener('click', function () {
+  var name = document.getElementById('newAlbumName').value.trim();
+  if (!name) { toast('请填写分组名', false); return; }
+  var fd = new FormData(); fd.append('csrf', csrf); fd.append('action', 'create'); fd.append('name', name);
+  albumPost(fd, function (res) { if (res.code === 0) document.getElementById('newAlbumName').value = ''; });
+});
+function renameAlbum(id, oldName) {
+  var name = prompt('分组改名：', oldName);
+  if (name === null || name.trim() === '') return;
+  var fd = new FormData(); fd.append('csrf', csrf); fd.append('action', 'rename'); fd.append('id', id); fd.append('name', name.trim());
+  albumPost(fd);
+}
+function deleteAlbum(id) {
+  if (!confirm('删除这个分组吗？里面的图片会回到未分组，不会删图。')) return;
+  var fd = new FormData(); fd.append('csrf', csrf); fd.append('action', 'delete'); fd.append('id', id);
+  albumPost(fd);
+}
+document.getElementById('albumFilter').addEventListener('change', function () { albumFilter = parseInt(this.value, 10); page = 1; load(); });
+document.getElementById('dateFilter').addEventListener('change', function () { dateFilter = this.value; page = 1; load(); });
+document.getElementById('sizeFilter').addEventListener('change', function () { sizeFilter = this.value; page = 1; load(); });
+document.getElementById('batchMoveBtn').addEventListener('click', function () {
+  var ids = selectedIds('#tab-images'); if (!ids.length) return;
+  var albumId = document.getElementById('batchAlbumSel').value;
+  if (albumId === '') { toast('请先选要移入的分组', false); return; }
+  var fd = new FormData(); fd.append('ids', JSON.stringify(ids)); fd.append('csrf', csrf); fd.append('action', 'assign'); fd.append('album_id', albumId);
+  postAction('api/batch_edit.php', fd, function () { load(); });
+});
+document.getElementById('batchRenameBtn').addEventListener('click', function () {
+  var ids = selectedIds('#tab-images'); if (!ids.length) return;
+  var prefix = prompt('批量改名：输入前缀，改完是“前缀-1、前缀-2…”', '图片');
+  if (prefix === null || prefix.trim() === '') return;
+  var fd = new FormData(); fd.append('ids', JSON.stringify(ids)); fd.append('csrf', csrf); fd.append('action', 'rename'); fd.append('prefix', prefix.trim());
+  postAction('api/batch_edit.php', fd, function () { load(); });
+});
+/* ---- 上传审核 ---- */
+function loadPending() {
+  fetch('api/list.php?page=1&per=20&pending=1').then(function (r) { return r.json(); }).then(function (res) {
+    if (res.code !== 0) return;
+    var d = res.data;
+    document.getElementById('reviewCount').textContent = d.total ? '（' + d.total + ' 张）' : '';
+    document.getElementById('reviewCard').style.display = d.total || (settingsCache && settingsCache.review_enabled) ? 'block' : 'none';
+    if (!d.items.length) { document.getElementById('reviewList').innerHTML = '<p class="tip">没有待审核的图片。</p>'; return; }
+    d.items.forEach(function (it) { itemsById[it.id] = it; });
+    document.getElementById('reviewList').innerHTML = '<div class="admin-list">' + d.items.map(function (it) {
+      var thumb = it.thumb_url || it.url;
+      return '<div class="admin-item">' +
+        '<a href="view.php?id=' + it.id + '" target="_blank"><img src="' + esc(thumb) + '" alt="" loading="lazy"></a>' +
+        '<div class="admin-info"><div class="admin-name">' + esc(it.original_name) + '</div>' +
+        '<div class="admin-meta">' + esc(it.size_text) + ' · ' + esc(it.created_at) + '</div></div>' +
+        '<div class="admin-actions"><button class="btn small" onclick="reviewImg(' + it.id + ',\'approve\')">通过</button> ' +
+        '<button class="btn small danger" onclick="reviewImg(' + it.id + ',\'reject\')">拒绝</button></div></div>';
+    }).join('') + '</div>';
+  });
+}
+function reviewImg(id, action) {
+  var fd = new FormData(); fd.append('csrf', csrf); fd.append('action', action); fd.append('id', id);
+  postAction('api/review.php', fd, function () { loadPending(); load(); loadStats(); });
+}
+document.getElementById('approveAllBtn').addEventListener('click', function () {
+  if (!confirm('通过全部待审核图片吗？')) return;
+  var fd = new FormData(); fd.append('csrf', csrf); fd.append('action', 'approve_all');
+  postAction('api/review.php', fd, function () { loadPending(); load(); loadStats(); });
+});
+/* ---- 后台操作记录 ---- */
+function loadOps() {
+  fetch('api/ops.php').then(function (r) { return r.json(); }).then(function (res) {
+    if (res.code !== 0) return;
+    var items = res.data.items || [];
+    document.getElementById('opsList').innerHTML = items.length
+      ? items.map(function (it) { return '<div class="tip" style="margin-top:4px">' + esc(it.created_at) + ' · <b>' + esc(it.action) + '</b>' + (it.detail ? ' ' + esc(it.detail) : '') + '</div>'; }).join('')
+      : '<p class="tip">还没有操作记录。</p>';
+  });
+}
+document.getElementById('clearOpsBtn').addEventListener('click', function () {
+  if (!confirm('清空全部操作记录吗？')) return;
+  var fd = new FormData(); fd.append('csrf', csrf); fd.append('action', 'clear');
+  postAction('api/ops.php', fd, loadOps);
+});
 loadStats();
 loadTokenInfo();
 load();
+loadAlbums();
+loadPending();
+loadOps();
 checkUpdate(false);
 </script>
 <?php endif; ?>
