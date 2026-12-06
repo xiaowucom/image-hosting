@@ -24,7 +24,10 @@
 apt install php php-cli php-sqlite3 php-gd php-curl php-mbstring
 
 # 假设源码放在 /var/www/img，赋予写权限
-chown -R www-data:www-data /var/www/img/uploads /var/www/img/data
+# 注意：一键更新需要 Web 用户能写程序文件，只给 uploads/data 赋权不够；
+# 若用 root 解压/上传源码，程序文件会是 root 所有，更新时会复制失败，
+# 必须把整个目录都交给 Web 运行用户（Ubuntu 是 www-data，CentOS 是 apache）
+chown -R www-data:www-data /var/www/img
 chmod 755 /var/www/img/uploads /var/www/img/data
 
 # 本地快速测试（不用于生产）
