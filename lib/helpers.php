@@ -72,7 +72,9 @@ if (!function_exists('format_size')) {
         $bytes = (int)$bytes;
         if ($bytes < 1024) return $bytes . ' B';
         if ($bytes < 1024 * 1024) return round($bytes / 1024, 1) . ' KB';
-        return round($bytes / (1024 * 1024), 2) . ' MB';
+        if ($bytes < 1024 * 1024 * 1024) return round($bytes / (1024 * 1024), 2) . ' MB';
+        if ($bytes < 1024 * 1024 * 1024 * 1024) return round($bytes / (1024 * 1024 * 1024), 2) . ' GB';
+        return round($bytes / (1024 * 1024 * 1024 * 1024), 2) . ' TB';
     }
 }
 

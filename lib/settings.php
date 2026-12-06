@@ -17,6 +17,7 @@ function settings_defaults()
     return [
         'site_name' => '小吾图床',
         'site_desc' => '轻量、快速、免费的图片托管',
+        'site_logo' => '',
         'base_url' => '',
         'max_size_mb' => 5,
         'max_batch' => 10,
@@ -135,6 +136,13 @@ function settings_save(array $input)
         if ($k === 'storage' && !in_array($v, ['local', 'oss', 'cos'], true)) {
             continue;
         }
+        if ($k === 'site_logo') {
+            $v = trim((string)$v);
+            if ($v === '' || preg_match('#^https?://#i', $v) || preg_match('#^(uploads/|assets/|/)#', $v)) {
+                $out[$k] = mb_substr($v, 0, 500);
+            }
+            continue;
+        }
         if ($k === 'base_url' || $k === 'oss_custom_domain' || $k === 'cos_custom_domain') {
             $out[$k] = rtrim(trim((string)$v), '/');
             continue;
@@ -163,6 +171,7 @@ function settings_apply(array $config)
     $s = settings_get_all();
     $config['site_name'] = $s['site_name'];
     $config['site_desc'] = $s['site_desc'];
+    $config['site_logo'] = $s['site_logo'];
     $config['base_url'] = $s['base_url'];
     $config['max_size'] = $s['max_size_mb'] * 1024 * 1024;
     $config['max_batch'] = $s['max_batch'];

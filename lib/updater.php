@@ -38,7 +38,8 @@ function update_http_get($url, $timeout = 8)
 /** 查最新版：返回 ['version'=>..., 'tag'=>..., 'notes'=>..., 'zip_url'=>..., 'has_update'=>bool]
  *  v1.3：国内服务器访问 GitHub 时好时坏，之前每次点检查都现查两次 GitHub、
  *  超时又长（15 秒×2），页面看起来像卡死。现在结果缓存 1 小时，超时改成 8 秒，
- *  查版顺序：Release API → jsDelivr（国内快）→ Contents API → 放弃比对。 */
+ *  查版顺序：Release API → Contents API → jsDelivr → 放弃比对。
+ *  v1.3.3：jsDelivr 挪到最后——它的 @main 有缓存，实测返回旧版本号（main 已是 1.3.2，它还给 1.2.0）。 */
 function update_check($force = false)
 {
     $local = app_version();
@@ -75,22 +76,9 @@ function update_check_live($local)
             ];
         }
     }
-    // 没发过 Release（API 返回 404）或限流时，先试 jsDelivr 读 main 分支的 VERSION（国内访问快）
-    $jsd = update_http_get('https://cdn.jsdelivr.net/gh/' . IMG_UPDATE_REPO . '@main/VERSION');
-    if ($jsd !== null) {
-        $remote = trim($jsd);
-        if (preg_match('/^\d+\.\d+\.\d+$/', $remote)) {
-            return [
-                'version' => $remote,
-                'tag' => 'v' . $remote,
-                'notes' => '仓库暂无 Release，按 main 分支版本号比对（jsDelivr）。',
-                'zip_url' => IMG_UPDATE_ZIP,
-                'has_update' => version_compare($remote, $local, '>'),
-                'source' => 'jsdelivr',
-            ];
-        }
-    }
-    // 再试 Contents API 读 main 分支的 VERSION 文件直接比版本
+    // v1.3.3：查版顺序调整——Contents API 放前面，jsDelivr 放后面。
+    // 原因：jsDelivr 的 @main 有缓存，实测会返回旧版本号（仓库 main 已是 1.3.2，它还返回 1.2.0），
+    // 先信它会把“有新版”误判成“已是最新”。Contents API 直接读 main 分支的 VERSION 文件，最准。
     // 注意：不用 raw.githubusercontent.com——部分服务器连不上它，Contents API 走 api.github.com 更稳
     $body = update_http_get('https://api.github.com/repos/' . IMG_UPDATE_REPO . '/contents/VERSION?ref=main');
     if ($body !== null) {
@@ -107,6 +95,21 @@ function update_check_live($local)
                     'source' => 'contents-api',
                 ];
             }
+        }
+    }
+    // Contents API 查不到（限流/网络问题）时，再试 jsDelivr 读 main 分支的 VERSION（国内访问快，但可能返回旧缓存版本）
+    $jsd = update_http_get('https://cdn.jsdelivr.net/gh/' . IMG_UPDATE_REPO . '@main/VERSION');
+    if ($jsd !== null) {
+        $remote = trim($jsd);
+        if (preg_match('/^\d+\.\d+\.\d+$/', $remote)) {
+            return [
+                'version' => $remote,
+                'tag' => 'v' . $remote,
+                'notes' => '仓库暂无 Release，按 main 分支版本号比对（jsDelivr，可能有缓存延迟）。',
+                'zip_url' => IMG_UPDATE_ZIP,
+                'has_update' => version_compare($remote, $local, '>'),
+                'source' => 'jsdelivr',
+            ];
         }
     }
     // 都查不到时回退：不强制比版本，可直接用 main 分支更新

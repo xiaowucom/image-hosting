@@ -48,15 +48,15 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>管理后台 - <?php echo h($config['site_name']); ?></title>
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="assets/css/style.css?v=5">
-<link rel="stylesheet" href="assets/css/themes.css?v=2">
+<link rel="stylesheet" href="assets/css/style.css?v=6">
+<link rel="stylesheet" href="assets/css/themes.css?v=3">
 </head>
 <body>
 <div class="wrap">
   <div class="topbar">
     <div class="logo">管理后台<span>.</span></div>
     <div class="row" style="flex:none">
-      <button class="btn small ghost" type="button" onclick="toggleTheme()">🌙 深色</button>
+      <button class="btn small ghost theme-btn" type="button" id="themeBtn" onclick="toggleTheme()"><span class="theme-ico" id="themeIco"></span><span id="themeTxt">深色</span></button>
       <a class="badge" href="index.php">← 回首页</a>
     </div>
   </div>
@@ -83,6 +83,10 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
 
   <!-- 总览 -->
   <div class="tabpage" id="tab-overview">
+    <div id="updateBanner" class="update-banner" style="display:none">
+      <div><b>有新版本 <span id="updateBannerVer"></span> 可更新</b><span class="tip" id="updateBannerNotes" style="margin-left:8px"></span></div>
+      <button class="btn small" type="button" onclick="switchTab('system')">去更新</button>
+    </div>
     <div class="stats" id="stats">
       <div class="stat"><div class="stat-num" id="statTotal">–</div><div class="stat-label">图片总数</div></div>
       <div class="stat"><div class="stat-num" id="statSize">–</div><div class="stat-label">总占用空间</div></div>
@@ -90,6 +94,11 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
       <div class="stat"><div class="stat-num" id="statWeek">–</div><div class="stat-label">近 7 天上传</div></div>
       <div class="stat"><div class="stat-num" id="statViews">–</div><div class="stat-label">总浏览量</div></div>
       <div class="stat"><div class="stat-num" id="statTrash">–</div><div class="stat-label">回收站</div></div>
+    </div>
+    <div class="card" id="diskCard">
+      <h2>系统存储容量</h2>
+      <div class="disk-bar"><div class="disk-fill" id="diskFill" style="width:0%"></div></div>
+      <p class="tip" id="diskText">加载中…</p>
     </div>
     <div class="card">
       <h2>近 7 天上传趋势</h2>
@@ -192,12 +201,62 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
   <!-- 设置 -->
   <div class="tabpage" id="tab-settings" style="display:none">
     <div class="card">
-      <h2>基础设置</h2>
+      <h2>站点设置</h2>
       <div class="form-grid">
         <label>站点名称<input class="input" id="set_site_name"></label>
         <label>站点副标题<input class="input" id="set_site_desc"></label>
-        <label>站点域名（留空自动推断）<input class="input" id="set_base_url" placeholder="https://img.example.com"></label>
       </div>
+      <div style="margin-top:12px">
+        <label>网站 Logo（留空显示站点名称）
+          <input class="input" id="set_site_logo" placeholder="粘贴图片链接，或点下面上传">
+        </label>
+        <div class="logo-row" style="margin-top:8px">
+          <input class="input" type="file" id="logoFile" accept="image/jpeg,image/png,image/gif,image/webp" style="flex:1;min-width:180px">
+          <button class="btn small" id="uploadLogoBtn" type="button">上传 Logo</button>
+          <button class="btn small ghost" id="clearLogoBtn" type="button">清除 Logo</button>
+        </div>
+        <p class="tip" style="margin-top:8px">上传或填链接后，记得点底部“保存全部设置”才生效；Logo 图片存在 uploads/ 里，更新版本不会丢。</p>
+        <p style="margin-top:8px"><img id="logoPreview" style="display:none;max-height:56px;max-width:220px;border:2px solid var(--ink);border-radius:8px;background:#fff" alt="Logo 预览"></p>
+      </div>
+    </div>
+    <div class="card">
+      <h2>外观</h2>
+      <div class="form-grid">
+        <label>默认深浅
+          <select class="input" id="set_dark_default">
+            <option value="light">浅色</option>
+            <option value="dark">深色</option>
+          </select>
+        </label>
+        <label>默认布局主题
+          <select class="input" id="set_theme_default">
+            <option value="minimal">谷歌风（简约版，默认）</option>
+            <option value="apple">苹果风</option>
+            <option value="sakura">樱花风</option>
+            <option value="midnight">暗夜风</option>
+          </select>
+        </label>
+        <label>前台布局主题
+          <select class="input" id="set_theme_front">
+            <option value="">跟随默认</option>
+            <option value="minimal">谷歌风</option>
+            <option value="apple">苹果风</option>
+            <option value="sakura">樱花风</option>
+            <option value="midnight">暗夜风</option>
+          </select>
+        </label>
+        <label>后台布局主题
+          <select class="input" id="set_theme_admin">
+            <option value="">跟随默认</option>
+            <option value="minimal">谷歌风</option>
+            <option value="apple">苹果风</option>
+            <option value="sakura">樱花风</option>
+            <option value="midnight">暗夜风</option>
+          </select>
+        </label>
+      </div>
+      <p class="tip" style="margin-top:10px">默认主题改了，前台和后台一起变；前台/后台两项可以各自单独改（留空=跟随默认）。</p>
+      <p class="hint">主题只在后台设置，前台没有切换入口；深色模式是独立开关，不受布局主题影响。</p>
     </div>
     <div class="card">
       <h2>上传设置</h2>
@@ -291,73 +350,28 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
         <label><input type="checkbox" id="set_views_enabled"> 开启访问统计（站内浏览计数）</label>
         <label><input type="checkbox" id="set_my_uploads_enabled"> 开启“我的上传”（访客找回自己传过的图）</label>
       </div>
-      <div class="form-grid" style="margin-top:10px">
-        <label>默认主题
-          <select class="input" id="set_dark_default">
-            <option value="light">浅色</option>
-            <option value="dark">深色</option>
-          </select>
-        </label>
-      </div>
-    </div>
-    <div class="card">
-      <h2>布局主题</h2>
-      <p class="tip">默认主题改了，前台和后台一起变；下面两项可以各自单独改（留空=跟随默认）。</p>
-      <div class="form-grid" style="margin-top:10px">
-        <label>默认主题
-          <select class="input" id="set_theme_default">
-            <option value="minimal">谷歌风（简约版，默认）</option>
-            <option value="apple">苹果风</option>
-            <option value="sakura">樱花风</option>
-            <option value="midnight">暗夜风</option>
-          </select>
-        </label>
-        <label>前台主题
-          <select class="input" id="set_theme_front">
-            <option value="">跟随默认</option>
-            <option value="minimal">谷歌风</option>
-            <option value="apple">苹果风</option>
-            <option value="sakura">樱花风</option>
-            <option value="midnight">暗夜风</option>
-          </select>
-        </label>
-        <label>后台主题
-          <select class="input" id="set_theme_admin">
-            <option value="">跟随默认</option>
-            <option value="minimal">谷歌风</option>
-            <option value="apple">苹果风</option>
-            <option value="sakura">樱花风</option>
-            <option value="midnight">暗夜风</option>
-          </select>
-        </label>
-      </div>
-      <p class="hint">主题只在后台设置，前台没有切换入口；深色模式是独立开关，不受布局主题影响。</p>
     </div>
     <div class="card">
       <h2>安全设置</h2>
+      <h3>登录保护</h3>
       <div class="form-grid">
         <label>登录连续错几次锁定<input class="input" type="number" id="set_login_max_attempts" min="3" max="20"></label>
         <label>锁定分钟数<input class="input" type="number" id="set_login_lock_minutes" min="1" max="1440"></label>
       </div>
-      <h2 style="margin-top:18px">修改管理员密码</h2>
+      <p class="tip" style="margin-top:8px">锁定后该 IP 在锁定时长内无法再试密码；登录记录在“系统”页查看。</p>
+      <h3 style="margin-top:18px">管理员密码</h3>
       <div class="form-grid">
         <label>当前密码<input class="input" type="password" id="oldPassword" autocomplete="off"></label>
         <label>新密码（至少 6 位）<input class="input" type="password" id="newPassword" autocomplete="off"></label>
       </div>
-      <p style="margin-top:10px"><button class="btn small" id="changePwdBtn" type="button">修改密码</button></p>
-    </div>
-    <div class="card">
-      <h2>防盗链与上传审核</h2>
+      <p style="margin-top:10px"><button class="btn small" id="changePwdBtn" type="button">修改密码</button> <span class="tip">改完立即生效，下次登录用新密码。</span></p>
+      <h3 style="margin-top:18px">防盗链</h3>
       <div class="check-row">
         <label><input type="checkbox" id="set_hotlink_enabled"> 开启防盗链（外站引用本站图片时拦掉）</label>
-        <label><input type="checkbox" id="set_review_enabled"> 访客上传先审核（管理员通过后才公开）</label>
       </div>
       <div class="form-grid" style="margin-top:10px">
         <label>防盗链白名单域名（逗号分隔，空 Referer 直接访问不受限）
           <input class="input" id="set_hotlink_domains" placeholder="例如：blog.example.com">
-        </label>
-        <label>禁止上传的 IP（每行一个，支持 1.2.3.0/24 这样的网段）
-          <textarea class="input" id="set_ip_blacklist" rows="2" placeholder="每行一个 IP 或网段"></textarea>
         </label>
       </div>
       <details class="tip" style="margin-top:12px">
@@ -366,6 +380,18 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
         <pre id="hotlinkNginx" style="white-space:pre-wrap;margin-top:8px"></pre>
         <button class="btn small ghost" type="button" id="copyNginxBtn">复制配置</button>
       </details>
+      <h3 style="margin-top:18px">上传审核</h3>
+      <div class="check-row">
+        <label><input type="checkbox" id="set_review_enabled"> 访客上传先审核（管理员通过后才公开）</label>
+      </div>
+      <p class="tip" style="margin-top:8px">开启后访客传的图先进入“图片”页的待审核区，通过后才公开显示。</p>
+      <h3 style="margin-top:18px">禁止上传的 IP</h3>
+      <div class="form-grid">
+        <label>禁止上传的 IP（每行一个，支持 1.2.3.0/24 这样的网段）
+          <textarea class="input" id="set_ip_blacklist" rows="2" placeholder="每行一个 IP 或网段"></textarea>
+        </label>
+      </div>
+      <p class="tip" style="margin-top:8px">黑名单里的 IP 打开前台也传不了图；管理员自己登录后上传不受影响。</p>
     </div>
     <div class="card">
       <h2>API Token（PicGo / Typora）</h2>
@@ -386,7 +412,7 @@ $version = is_file(__DIR__ . '/VERSION') ? trim(file_get_contents(__DIR__ . '/VE
         Typora：偏好设置 → 图像 → 上传服务选 Custom Image Uploader，命令填 <code>curl -F "file=@{filepath}" "你的域名/api/upload.php?format=typora&amp;api=1" -H "Authorization: Bearer 你的 Token"</code>（需装 curl）。
       </details>
     </div>
-    <p><button class="btn" id="saveSettingsBtn" type="button">保存全部设置</button></p>
+    <div class="save-bar"><span id="saveState" class="tip">设置未更改</span><button class="btn" id="saveSettingsBtn" type="button">保存全部设置</button></div>
   </div>
 
   <!-- 系统 -->
@@ -464,8 +490,18 @@ function toggleTheme() {
   var next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
   html.setAttribute('data-theme', next);
   try { localStorage.setItem('imghost_theme', next); } catch (e) {}
+  syncThemeBtn();
 }
-(function () { try { var s = localStorage.getItem('imghost_theme'); if (s) document.documentElement.setAttribute('data-theme', s); } catch (e) {} })();
+/* v1.3.3：深色模式按钮用 SVG 图标（月亮/太阳），不用 emoji */
+var MOON_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>';
+var SUN_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+function syncThemeBtn() {
+  var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  var ico = document.getElementById('themeIco'), txt = document.getElementById('themeTxt');
+  if (ico) ico.innerHTML = dark ? SUN_SVG : MOON_SVG;
+  if (txt) txt.textContent = dark ? '浅色' : '深色';
+}
+(function () { try { var s = localStorage.getItem('imghost_theme'); if (s) document.documentElement.setAttribute('data-theme', s); } catch (e) {} syncThemeBtn(); })();
 function switchTab(name) {
   document.querySelectorAll('#tabs .tab').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === name); });
   document.querySelectorAll('.tabpage').forEach(function (p) { p.style.display = p.id === 'tab-' + name ? 'block' : 'none'; });
@@ -485,6 +521,14 @@ function loadStats() {
     document.getElementById('statViews').textContent = res.data.views;
     document.getElementById('statTrash').textContent = res.data.trash;
     document.getElementById('trashCount').textContent = res.data.trash ? '(' + res.data.trash + ')' : '';
+    /* v1.3.3：系统存储容量 */
+    var dk = res.data.disk;
+    if (dk) {
+      document.getElementById('diskFill').style.width = dk.used_pct + '%';
+      document.getElementById('diskText').textContent = '磁盘总容量 ' + dk.total_text + ' · 已用 ' + dk.used_text + '（' + dk.used_pct + '%）· 剩余 ' + dk.free_text + '；图床图片共占用 ' + res.data.total_size_text + '。';
+    } else {
+      document.getElementById('diskText').textContent = '读取磁盘容量失败。';
+    }
     var ch = document.getElementById('chart');
     var max = 1; (res.data.daily || []).forEach(function (d) { max = Math.max(max, d.count); });
     ch.innerHTML = (res.data.daily || []).map(function (d) {
@@ -721,8 +765,39 @@ function loadSettings() {
     document.getElementById('migFrom').value = s.storage;
     document.getElementById('migTo').value = s.storage === 'local' ? 'oss' : 'local';
     document.getElementById('hotlinkNginx').textContent = s.hotlink_nginx || '';
+    updateLogoPreview();
   });
 }
+/* v1.3.3：网站 Logo 预览 / 上传 / 清除 */
+function updateLogoPreview() {
+  var v = document.getElementById('set_site_logo').value.trim();
+  var img = document.getElementById('logoPreview');
+  if (v) { img.src = v; img.style.display = 'inline-block'; } else { img.style.display = 'none'; }
+}
+document.getElementById('set_site_logo').addEventListener('input', updateLogoPreview);
+document.getElementById('uploadLogoBtn').addEventListener('click', function () {
+  var f = document.getElementById('logoFile').files[0];
+  if (!f) { toast('请先选择 Logo 图片', false); return; }
+  var fd = new FormData(); fd.append('csrf', csrf); fd.append('logo', f);
+  fetch('api/logo.php', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function (res) {
+    toast(res.msg, res.code === 0);
+    if (res.code === 0) { document.getElementById('set_site_logo').value = res.data.url; updateLogoPreview(); markSettingsDirty(); }
+  }).catch(function () { toast('网络错误', false); });
+});
+document.getElementById('clearLogoBtn').addEventListener('click', function () {
+  var fd = new FormData(); fd.append('csrf', csrf); fd.append('action', 'clear');
+  fetch('api/logo.php', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function (res) {
+    if (res.code === 0) { document.getElementById('set_site_logo').value = ''; document.getElementById('logoFile').value = ''; updateLogoPreview(); markSettingsDirty(); }
+    toast(res.msg, res.code === 0);
+  }).catch(function () { toast('网络错误', false); });
+});
+/* v1.3.3：设置改动提示（底部保存栏常驻，改了就提示未保存） */
+function markSettingsDirty() { document.getElementById('saveState').textContent = '有未保存的更改'; }
+document.querySelectorAll('#tab-settings input, #tab-settings select, #tab-settings textarea').forEach(function (el) {
+  if (el.id === 'oldPassword' || el.id === 'newPassword' || el.id === 'tokenValue' || el.id === 'logoFile' || el.id.indexOf('mig') === 0) return;
+  el.addEventListener('input', markSettingsDirty);
+  el.addEventListener('change', markSettingsDirty);
+});
 document.getElementById('copyNginxBtn').addEventListener('click', function () { copyText(document.getElementById('hotlinkNginx').textContent, this); });
 function toggleStorageFields() {
   var v = document.getElementById('set_storage').value;
@@ -733,6 +808,7 @@ document.getElementById('set_storage').addEventListener('change', toggleStorageF
 document.getElementById('saveSettingsBtn').addEventListener('click', function () {
   var fd = new FormData();
   fd.append('csrf', csrf);
+  fd.append('full', '1'); /* v1.3.3：全量保存标记（见 api/settings.php），缺失的开关按“关”处理 */
   document.querySelectorAll('#tab-settings input, #tab-settings select, #tab-settings textarea').forEach(function (el) {
     var k = el.id.replace(/^set_/, '');
     if (!k || el.id === 'oldPassword' || el.id === 'newPassword' || el.id === 'tokenValue' || el.id.indexOf('mig') === 0) return;
@@ -740,7 +816,8 @@ document.getElementById('saveSettingsBtn').addEventListener('click', function ()
     else fd.append(k, el.value);
   });
   fetch('api/settings.php', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function (res) {
-    toast(res.msg, res.code === 0); if (res.code === 0) loadSettings();
+    toast(res.msg, res.code === 0);
+    if (res.code === 0) { document.getElementById('saveState').textContent = '已保存'; loadSettings(); }
   });
 });
 document.getElementById('changePwdBtn').addEventListener('click', function () {
@@ -815,7 +892,7 @@ function checkUpdate(showToast, force) {
   var timer = setTimeout(function () { ctl.abort(); }, 12000);
   fetch('api/update.php?action=check' + (force ? '&force=1' : ''), { signal: ctl.signal }).then(function (r) { return r.json(); }).then(function (res) {
     clearTimeout(timer);
-    if (res.code !== 0) { document.getElementById('updateInfo').textContent = '检查失败：' + res.msg; document.getElementById('updateHint').textContent = '检查更新失败'; return; }
+    if (res.code !== 0) { document.getElementById('updateInfo').textContent = '检查失败：' + res.msg; document.getElementById('updateHint').textContent = '检查更新失败'; document.getElementById('updateBanner').style.display = 'none'; return; }
     var d = res.data;
     var txt = d.has_update ? '有新版本 v' + d.version + '，可以更新' : '已是最新版 v' + d.version;
     if (d.source === 'fallback') txt = '无法查到 GitHub 版本（网络/限流），当前 v' + d.version + '，仍可直接用 main 分支更新';
@@ -823,12 +900,22 @@ function checkUpdate(showToast, force) {
     document.getElementById('updateInfo').textContent = txt;
     document.getElementById('updateHint').textContent = txt;
     document.getElementById('updateNotes').textContent = d.notes ? ('更新说明：' + d.notes) : '';
+    /* v1.3.3：总览顶部横幅——有新版本才显示，最新版不提示 */
+    var banner = document.getElementById('updateBanner');
+    if (d.has_update) {
+      banner.style.display = 'flex';
+      document.getElementById('updateBannerVer').textContent = 'v' + d.version;
+      document.getElementById('updateBannerNotes').textContent = d.notes ? String(d.notes).split('\n')[0] : '';
+    } else {
+      banner.style.display = 'none';
+    }
     if (showToast) toast(txt, true);
   }).catch(function (e) {
     clearTimeout(timer);
     var msg = e && e.name === 'AbortError' ? '检查超时：GitHub 在国内访问不稳定，请稍后再试，或直接用手动上传 zip 更新' : '检查失败：网络错误';
     document.getElementById('updateInfo').textContent = msg;
     document.getElementById('updateHint').textContent = msg;
+    document.getElementById('updateBanner').style.display = 'none';
     if (showToast) toast(msg, false);
   });
 }
@@ -863,12 +950,12 @@ function loadHealth() {
     if (res.code !== 0) return;
     var d = res.data;
     document.getElementById('healthList').innerHTML = d.items.map(function (it) {
-      var dot = it[1] === 'ok' ? '🟢' : (it[1] === 'warn' ? '🟡' : '🔴');
+      var dot = '<span class="dot ' + (it[1] === 'ok' ? 'dot-ok' : (it[1] === 'warn' ? 'dot-warn' : 'dot-bad')) + '"></span>';
       return '<div class="health-row"><b>' + esc(it[0]) + '</b><span>' + dot + ' ' + esc(it[2]) + '</span></div>';
     }).join('');
     document.getElementById('loginLog').innerHTML = d.login_log.length
       ? '<div class="log-table">' + d.login_log.map(function (l) {
-          return '<div class="log-row"><span>' + esc(l.time) + '</span><span>' + esc(l.ip) + '</span><span>' + (l.ok ? '✅ 成功' : '❌ 失败') + '</span><span>' + esc(l.reason || '') + '</span></div>';
+          return '<div class="log-row"><span>' + esc(l.time) + '</span><span>' + esc(l.ip) + '</span><span>' + (l.ok ? '<span class="ok-text">成功</span>' : '<span class="fail-text">失败</span>') + '</span><span>' + esc(l.reason || '') + '</span></div>';
         }).join('') + '</div>'
       : '<p class="tip">暂无登录记录。</p>';
     document.getElementById('backupList').innerHTML = d.backups.length

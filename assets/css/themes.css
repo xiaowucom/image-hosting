@@ -109,7 +109,7 @@ html[data-layout="minimal"][data-theme="dark"] .dropzone.over { background: #394
 html[data-layout="minimal"][data-theme="dark"] .btn.ghost { background: #292a2d; color: #8ab4f8; border-color: #5f6368; }
 html[data-layout="minimal"][data-theme="dark"] .input,
 html[data-layout="minimal"][data-theme="dark"] select.input { background: #202124; border-color: #5f6368; color: #e8eaed; }
-html[data-layout="minimal"][data-theme="dark"] .chip { background: #202124; border-color: #5f6368; }
+html[data-layout="minimal"][data-theme="dark"] .chip { background: #202124; border-color: #5f6368; color: #e8eaed; }
 html[data-layout="minimal"][data-theme="dark"] .chip:hover { background: #394457; color: #8ab4f8; }
 html[data-layout="minimal"][data-theme="dark"] .batch-bar { background: #202124; border-color: #3c4043; }
 html[data-layout="minimal"][data-theme="dark"] .tab { background: #292a2d; border-color: #5f6368; color: #e8eaed; }

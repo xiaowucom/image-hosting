@@ -41,11 +41,13 @@ if ($action === 'change_password') {
     }
 }
 $input = [];
+$fullSave = ($_POST['full'] ?? '') === '1'; // v1.3.3：后台保存页会发 full=1 表示“全量保存”，缺失的开关才按“关”处理；
+// 不带 full 标记的局部调用不碰开关，避免只改一项就把其他开关全关掉。
 foreach (array_keys(settings_defaults()) as $k) {
     if (array_key_exists($k, $_POST)) {
         $input[$k] = $_POST[$k];
-    } elseif (in_array($k, ['convert_webp', 'gallery_enabled', 'views_enabled', 'my_uploads_enabled', 'allow_remote_fetch', 'allow_anonymous_upload', 'hotlink_enabled', 'review_enabled'], true)) {
-        $input[$k] = false; // 复选框没勾 = 关
+    } elseif ($fullSave && in_array($k, ['convert_webp', 'gallery_enabled', 'views_enabled', 'my_uploads_enabled', 'allow_remote_fetch', 'allow_anonymous_upload', 'hotlink_enabled', 'review_enabled'], true)) {
+        $input[$k] = false; // 复选框没勾 = 关（仅全量保存时）
     }
 }
 settings_save($input);
